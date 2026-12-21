@@ -76,6 +76,7 @@ type Player struct {
 
 	lyrics       []lyrics.Line
 	lyricsLoaded bool
+	manual       lyricOverrides
 	// lyricsCatalogue says the current lines came from the catalogues, not
 	// the track's source or the app: turning the fallback off drops them.
 	lyricsCatalogue bool

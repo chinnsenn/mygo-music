@@ -73,6 +73,7 @@ func (a *app) changed() {
 		a.pl.SetLyricConfig(a.settings.LyricConfig)
 		a.pl.SetLyricFallback(a.settings.LyricFallback)
 	}
+	a.syncLyricSearch()
 	a.settings.applyAppearance()
 	if a.notch != nil {
 		a.notch.setEnabled(a.settings.Notch)

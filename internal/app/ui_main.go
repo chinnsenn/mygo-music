@@ -20,7 +20,11 @@ func (a *app) view(c *ui.Context) {
 	t.Selection = p.accent.Alpha(0.3)
 	c.SetTheme(&t)
 
-	a.shortcuts(c)
+	a.syncLyricSearch()
+	searchingLyrics := a.lyricSearch != nil && a.lyricSearch.open
+	if !searchingLyrics {
+		a.shortcuts(c)
+	}
 
 	// Back to the front, after the listener may have changed their
 	// playlists elsewhere.
@@ -34,7 +38,7 @@ func (a *app) view(c *ui.Context) {
 		c.Root().Background(ui.Transparent)
 	}
 	root := ui.Box(c).Fill()
-	if !c.Focused(a.searchBox) {
+	if !searchingLyrics && !c.Focused(a.searchBox) {
 		// Space plays and pauses wherever the focus is, as in Music. On
 		// the container around everything, it comes before a button the
 		// pointer focused, which would take Space as a click; on the
@@ -75,6 +79,7 @@ func (a *app) view(c *ui.Context) {
 	a.signInDialog(c, a.pal, false)
 	a.playlistNameDialog(c)
 	a.deletePlaylistDialog(c)
+	a.lyricSearchModal(c)
 	if a.toast != "" {
 		c.Toast(a.toast)
 		a.toast = ""

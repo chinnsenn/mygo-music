@@ -44,6 +44,12 @@ func (a *app) songItems(tr *music.Track, pid string) func(m *ui.Menu) {
 				a.download(*tr)
 			}
 		}
+		if a.canSearchLyrics(tr) {
+			m.Separator()
+			if m.Item(T("Search Lyrics…")).Chosen() {
+				a.openLyricSearch(tr)
+			}
+		}
 		// Its artists', album's and show's pages, those the source has.
 		linked := tr.Album.ID != "" && lib.can("album") || tr.ShowID != "" && lib.can("show")
 		for _, ar := range tr.Artists {

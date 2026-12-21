@@ -72,8 +72,9 @@ type app struct {
 
 	wasBehind bool // the window wasn't at the front as last built
 
-	captions  captionState    // the episode playing's captions, and the model they take
-	installer pluginInstaller // installing and updating plugins
+	captions    captionState    // the episode playing's captions, and the model they take
+	installer   pluginInstaller // installing and updating plugins
+	lyricSearch *lyricSearchController
 	// links are the app's links opened before its window was made, macOS
 	// handing over the one it was started with first.
 	links []string
@@ -354,11 +355,18 @@ func Run() error {
 		a.pl.Quality = func() string { return a.settings.Quality }
 		a.pl.Normalize = func() bool { return a.settings.Normalize }
 		a.pl.Cache = newSongCache(a.settings.CacheMB)
+		choices := newLyricChoicesStore(filepath.Join(userDataDir(""), "lyric_choices.json"))
+		a.pl.SetLyricStore(choices)
+		if choices.loadErr != nil {
+			log.Printf("loading lyric choices: %v", choices.loadErr)
+			a.toast = T("Couldn't load saved lyric choices.")
+		}
 		a.pl.SetLyricConfig(a.settings.LyricConfig)
 		a.pl.SetLyricFallback(a.settings.LyricFallback)
 		a.pl.Changed = func() {
 			a.keepSession()
 			a.syncCaptions()
+			a.syncLyricSearch()
 		}
 		a.volume = a.settings.Volume
 		a.pl.SetVolume(a.volume)
@@ -429,6 +437,9 @@ func Run() error {
 	// Windows leaves an icon in the notification area after its app until
 	// the pointer passes over it.
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+		if a.lyricSearch != nil {
+			a.lyricSearch.close()
+		}
 		if a.tray != nil {
 			a.tray.Destroy()
 		}

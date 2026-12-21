@@ -72,6 +72,14 @@ func (p *Player) SetLyricFallback(enabled bool) {
 	}
 	p.lyricFallback = enabled
 	if enabled {
+		if p.track != nil {
+			if res, ok := p.manualChoice(p.track); ok {
+				if lines := manualLines(res); len(lines) > 0 {
+					p.useManualLyrics(TrackKey(p.track), lines)
+					return
+				}
+			}
+		}
 		if p.lyricsLookup == nil {
 			p.lyricsLookup = newLyricsProvider(p.lyricConfig)
 		}
@@ -85,6 +93,14 @@ func (p *Player) SetLyricFallback(enabled bool) {
 	if inFlight {
 		p.lyricsStop()
 		p.lyricsStop = nil
+	}
+	if p.manual.active != "" {
+		p.manual.active = ""
+		p.lyrics, p.lyricsLoaded, p.lyricsCatalogue = nil, false, false
+		if p.track != nil {
+			p.loadLyrics(p.gen, p.sourceOf(p.track), *p.track)
+		}
+		return
 	}
 	if p.lyricsCatalogue {
 		p.lyrics, p.lyricsLoaded, p.lyricsCatalogue = nil, true, false
@@ -106,6 +122,15 @@ func (p *Player) SetLyricFallback(enabled bool) {
 func (p *Player) loadLyrics(gen int, src music.Source, t music.Track) {
 	if p.lyricsStop != nil {
 		p.lyricsStop()
+	}
+	p.manual.active = ""
+	if p.lyricFallback {
+		if res, ok := p.manualChoice(&t); ok {
+			if lines := manualLines(res); len(lines) > 0 {
+				p.useManualLyrics(TrackKey(&t), lines)
+				return
+			}
+		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	p.lyricsStop = cancel

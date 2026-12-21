@@ -31,6 +31,7 @@ func (p *Player) SetLyrics(lines []lyrics.Line) {
 		p.lyricsStop()
 		p.lyricsStop = nil
 	}
+	p.manual.active = ""
 	p.lyrics, p.lyricsLoaded, p.lyricsCatalogue = lines, true, false
 }
 
