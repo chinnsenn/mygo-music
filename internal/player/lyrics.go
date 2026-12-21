@@ -97,6 +97,7 @@ func (p *Player) SetLyricFallback(enabled bool) {
 	if p.manual.active != "" {
 		p.manual.active = ""
 		p.lyrics, p.lyricsLoaded, p.lyricsCatalogue = nil, false, false
+		p.stateChanged()
 		if p.track != nil {
 			p.loadLyrics(p.gen, p.sourceOf(p.track), *p.track)
 		}
@@ -104,6 +105,7 @@ func (p *Player) SetLyricFallback(enabled bool) {
 	}
 	if p.lyricsCatalogue {
 		p.lyrics, p.lyricsLoaded, p.lyricsCatalogue = nil, true, false
+		p.stateChanged()
 	}
 	if inFlight && !p.lyricsLoaded && p.track != nil {
 		// The source's answer may have been on its way; ask it again without

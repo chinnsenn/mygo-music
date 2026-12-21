@@ -565,6 +565,12 @@ func (a *app) settingsSections(p palette) []settingsSection {
 					func() bool { a.settingsRev.Get(); return !s.Notch },
 					func(v bool) { s.NotchActivity = v; a.changed() })
 			})
+			row(T("Show Scrolling Lyrics"), T("Shows the current line when collapsed, and the current and next lines when expanded"), func() {
+				settingsSwitch("lyrics", T("Show Scrolling Lyrics"),
+					func() bool { a.settingsRev.Get(); return s.NotchLyrics },
+					func() bool { a.settingsRev.Get(); return !s.Notch },
+					func(v bool) { s.NotchLyrics = v; a.changed() })
+			})
 			row(T("Keep It Showing Without a Notch"), T("When off, move the pointer to the top center of the screen to bring it up, without covering the menu bar"), func() {
 				settingsSwitch("virtual", T("Keep It Showing Without a Notch"),
 					func() bool { a.settingsRev.Get(); return s.NotchVirtual },

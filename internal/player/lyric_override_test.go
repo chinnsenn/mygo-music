@@ -103,6 +103,73 @@ func TestManualLyricsPersistToggleAndReset(t *testing.T) {
 	}
 }
 
+// Every immediate lyric replacement or clearing notifies once. Async source
+// completions still travel through post, rather than emitting a second notice.
+func TestManualLyricsStateNotifications(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p, ch := lyricsPlayer()
+		p.lyricsLookup = &fakeLyricsProvider{}
+		defer p.stop()
+		tr := track()
+		p.Cue([]music.Track{tr})
+		p.Source = func(string) music.Source { return &lyricSource{} }
+		notices := 0
+		p.OnState = func() { notices++ }
+		apply := func(text string) {
+			t.Helper()
+			before := notices
+			if err := p.ApplyManualLyrics(&tr, source.Result{LRC: "[00:01.00]" + text}); err != nil {
+				t.Fatal(err)
+			}
+			if notices != before+1 {
+				t.Fatalf("replacement notices %d, want %d", notices, before+1)
+			}
+			lines, loaded := p.Lyrics()
+			if !loaded || len(lines) != 1 || lines[0].Text != text {
+				t.Fatalf("replacement not visible: %+v", lines)
+			}
+		}
+		apply("此刻星光落在你肩上")
+		apply("下一句陪你走到天亮")
+		before := notices
+		p.SetLyricFallback(false)
+		if lines, loaded := p.Lyrics(); len(lines) != 0 || loaded || notices != before+1 {
+			t.Fatal("disabling manual lyrics did not clear and notify exactly once")
+		}
+		p.SetLyricFallback(false)
+		if notices != before+1 {
+			t.Fatal("unchanged fallback emitted another notice")
+		}
+		synctest.Wait()
+		awaitLyrics(t, p, ch)
+		before = notices
+		p.SetLyricFallback(true)
+		if notices != before+1 {
+			t.Fatal("restored manual lyrics did not notify exactly once")
+		}
+		before = notices
+		if err := p.ResetManualLyrics(&tr); err != nil {
+			t.Fatal(err)
+		}
+		if lines, loaded := p.Lyrics(); len(lines) != 0 || loaded || notices != before+1 {
+			t.Fatal("reset did not immediately clear and notify exactly once")
+		}
+		synctest.Wait()
+		awaitLyrics(t, p, ch)
+
+		// An automatic catalogue result must disappear when fallback is disabled.
+		p.lyricsLookup = &fakeLyricsProvider{res: source.Result{LRC: "[00:01.00]catalogue"}}
+		p.loadLyrics(p.gen, &lyricSource{}, tr)
+		synctest.Wait()
+		awaitLine(t, p, ch, "catalogue")
+		before = notices
+		p.SetLyricFallback(false)
+		if lines, loaded := p.Lyrics(); len(lines) != 0 || !loaded || notices != before+1 {
+			t.Fatal("catalogue disable did not clear and notify exactly once")
+		}
+	})
+}
+
 // Invalid, stale, disabled and failed persistence never mutate manual lyrics.
 func TestManualLyricsTrustBoundary(t *testing.T) {
 	p, _ := lyricsPlayer()

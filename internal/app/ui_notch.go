@@ -24,6 +24,7 @@ type notch struct {
 	w0, h0     float32 // the housing's size
 	real       bool    // the display has one: else the notch hides until wanted
 	winW, winH float32
+	display    int64
 	screenX    float32 // the window's left on the screen
 	screenY    float32
 
@@ -38,8 +39,10 @@ type notch struct {
 	active     bool   // the app is active, when they go unseen over the menu bar
 	polling    bool   // a poll is due
 
-	bars  barState
-	scrub scrubState
+	width, height, openness *ui.Animated
+	lyricFrame              *ui.Signal[notchLyricFrame]
+	bars                    barState
+	scrub                   scrubState
 }
 
 func (n *notch) init() {
@@ -54,15 +57,16 @@ func (n *notch) bump() {
 }
 
 const (
-	notchOpenW  = 468
-	notchIdleW  = 330
-	notchHelloW = 340
+	notchOpenW   = 468
+	notchIdleW   = 330
+	notchHelloW  = 340
+	notchWindowW = notchOpenW + 60
+	notchWindowH = 352 // room for the lyric block, spring overshoot and shadow
 )
 
 func newNotch(a *app) *notch {
-	n := &notch{a: a, rev: ui.NewSignal(0)}
+	n := &notch{a: a, rev: ui.NewSignal(0), winW: notchWindowW, winH: notchWindowH}
 	n.measure()
-	n.winW, n.winH = notchOpenW+60, 240
 	n.place()
 	n.win = mygo.NewWindow(mygo.WindowOptions{
 		Title:         Tf("%s Mini Player", mygo.App.Name()),
@@ -91,15 +95,14 @@ func newNotch(a *app) *notch {
 		n.win.ShowInactive()
 		pinToTop(n.win.NativeHandle(), float64(n.winW), float64(n.winH))
 	}
-	mygo.Screen.OnDisplaysChanged(func() {
-		n.measure()
-		n.place()
-		pinToTop(n.win.NativeHandle(), float64(n.winW), float64(n.winH))
-	})
+	mygo.Screen.OnDisplaysChanged(n.refreshDisplay)
 	// The pointer's moves wake the notch: it polls only while one may
 	// soon open or close it, and costs nothing at rest.
 	n.active = true
-	mygo.App.OnDidBecomeActive(func() { n.active = true; n.poll() })
+	mygo.App.OnDidBecomeActive(func() {
+		n.active = true
+		n.refreshDisplay()
+	})
 	mygo.App.OnDidResignActive(func() { n.active = false })
 	n.watch()
 	n.poll()
@@ -122,20 +125,47 @@ func (n *notch) watch() {
 
 // measure finds the housing of the display with the menu bar.
 func (n *notch) measure() {
-	n.w0, n.h0, n.real = 200, 32, false
 	if w, h, ok := notchSize(); ok {
-		n.w0, n.h0, n.real = float32(w), float32(h), true
-	} else if h := menuBarHeight(); h > 0 {
-		// A notch of its own, as high as the menu bar it hangs over.
-		n.h0 = float32(h)
+		n.setGeometry(float32(w), float32(h), true)
+		return
 	}
-	n.bump()
+	h := float32(menuBarHeight())
+	if h <= 0 {
+		h = 32
+	}
+	n.setGeometry(200, h, false)
+}
+
+func (n *notch) setGeometry(w, h float32, real bool) {
+	if n.w0 != w || n.h0 != h || n.real != real {
+		n.w0, n.h0, n.real = w, h, real
+		n.bump()
+	}
+}
+
+func (n *notch) housingHeight() float32 {
+	n.rev.Get()
+	return n.h0
+}
+
+func (n *notch) refreshDisplay() {
+	id, x, y := n.display, n.screenX, n.screenY
+	n.place()
+	if n.display != id || n.screenX != x || n.screenY != y {
+		n.enteredAt, n.lastInside = time.Time{}, time.Time{}
+	}
+	n.measure()
+	if n.win.IsVisible() {
+		pinToTop(n.win.NativeHandle(), float64(n.winW), float64(n.winH))
+	}
+	n.poll()
 }
 
 // place centers the window at the top of the display with the menu bar,
 // where the pointer finds it.
 func (n *notch) place() {
 	d := mygo.Screen.PrimaryDisplay()
+	n.display = d.ID
 	n.screenX = float32(d.Bounds.X) + (float32(d.Bounds.Width)-n.winW)/2
 	n.screenY = float32(d.Bounds.Y)
 }
@@ -242,25 +272,32 @@ func (n *notch) keep() {
 // target returns the size the shape goes to.
 func (n *notch) target() (w, h float32) {
 	tr := n.a.pl.Current()
-	s := n.a.settings
+	s := &n.a.settings
+	lyric := tr != nil && s.Notch && s.NotchLyrics && n.lyricFrame != nil && n.lyricFrame.Peek().current.text != ""
 	switch {
 	case n.open && tr == nil:
 		return notchIdleW, n.h0 + 72
 	case n.open:
-		return notchOpenW, n.h0 + 178
+		h = n.h0 + 178
+		if lyric {
+			h += notchExpandedLyricH
+		}
+		return notchOpenW, h
 	case n.hello && tr != nil:
 		return notchHelloW, n.h0 + 58
 	case !n.real && !s.NotchVirtual:
-		// Over a menu bar without a notch, it would hide the menus and
-		// icons there: nothing shows until the pointer asks for it.
+		// Leave the menu bar clear until the pointer asks for the player.
 		return 0, 0
-	case tr != nil && s.NotchActivity && s.Notch:
-		// Wings just wide enough for the cover and the levels, so they
-		// hide no more of the menu bar than they must.
-		return n.w0 + 2*max(0, n.h0-12) + 20, n.h0
-	default:
-		return n.w0, n.h0
 	}
+	w, h = n.w0, n.h0
+	if tr != nil && s.NotchActivity && s.Notch {
+		// Wings just wide enough for the cover and the levels.
+		w += 2*max(0, n.h0-12) + 20
+	}
+	if lyric && n.real {
+		h += notchCompactLyricH
+	}
+	return w, h
 }
 
 // cursorPoint is where the pointer is on the screen.
@@ -272,7 +309,10 @@ func (n *notch) poll() {
 	if !n.a.settings.Notch && !n.hello {
 		return
 	}
-	pt := cursorPoint()
+	n.pollAt(cursorPoint(), time.Now())
+}
+
+func (n *notch) pollAt(pt mygo.Point, now time.Time) {
 	w, h := n.target()
 	x := n.screenX + (n.winW-w)/2
 	px, py := float32(pt.X), float32(pt.Y)
@@ -282,9 +322,8 @@ func (n *notch) poll() {
 		// Without a notch, the pointer pressed against the top edge of
 		// the screen, about its middle, opens it.
 		cx := n.screenX + n.winW/2
-		inside = px >= cx-n.w0/2 && px <= cx+n.w0/2 && py <= n.screenY+1
+		inside = px >= cx-n.w0/2 && px <= cx+n.w0/2 && py >= n.screenY-slack && py <= n.screenY+1
 	}
-	now := time.Now()
 	changed := false
 	if inside {
 		if n.lastInside.IsZero() || now.Sub(n.lastInside) > 100*time.Millisecond {
@@ -295,12 +334,13 @@ func (n *notch) poll() {
 		// rests there does. While it greets it stays as it is, the pointer
 		// on its button.
 		if !n.open && !n.hello && now.Sub(n.enteredAt) >= 300*time.Millisecond {
+			n.a.ps.pos.Set(n.a.pl.Position())
 			n.open, changed = true, true
 		}
 	} else if n.open && now.Sub(n.lastInside) > 300*time.Millisecond {
 		n.open, changed = false, true
 	}
-	pass := !inside
+	pass := !n.hitsShape(px, py, w, h)
 	if n.win == nil {
 		n.passing = pass
 		if changed {
@@ -316,6 +356,25 @@ func (n *notch) poll() {
 		n.bump()
 	}
 	n.pollAgain(inside)
+}
+
+// hitsShape lets clicks through the transparent part of the panel, including
+// the invisible hover target and the space reserved for spring overshoot.
+func (n *notch) hitsShape(px, py, w, h float32) bool {
+	foot := float32(10)
+	if n.width != nil {
+		w, h = n.width.Peek(), n.height.Peek()
+		foot += 18 * n.openness.Peek()
+	}
+	x := px - n.screenX - n.winW/2
+	y := py - n.screenY
+	if w < 1 || h < 1 || y < 0 || y > h || x < -w/2 || x > w/2 {
+		return false
+	}
+	foot = min(foot, w/2, h/2)
+	dx := max(0, x-(w/2-foot), -x-(w/2-foot))
+	dy := max(0, y-(h-foot))
+	return dx*dx+dy*dy <= foot*foot
 }
 
 // pollAgain polls again soon while the pointer is over the notch or it is
@@ -366,19 +425,22 @@ func (n *notch) view() {
 	a := n.a
 	c.SetThemes(appThemes())
 	c.Root().Style(style.Background(style.Transparent))
-	a.watchPlaybackClock()
+	n.watchLyrics()
 
 	type notchTarget struct {
-		w, h  float32
-		open  bool
-		hello bool
+		w, h, w0, h0 float32
+		open, hello  bool
+		real         bool
 	}
 	targetMemo := ui.NewMemo(func() notchTarget {
 		n.rev.Get()
 		a.ps.track.Get()
 		a.settingsRev.Get()
+		if a.settings.Notch && a.settings.NotchLyrics {
+			n.lyricFrame.Get()
+		}
 		tw, th := n.target()
-		return notchTarget{tw, th, n.open, n.hello}
+		return notchTarget{tw, th, n.w0, n.h0, n.open, n.hello, n.real}
 	})
 	initT := targetMemo.Peek()
 	springFor := func(open bool) ui.Animation {
@@ -392,11 +454,20 @@ func (n *notch) view() {
 	hAnim := ui.NewAnimated(initT.h, springFor(initT.open))
 	openAnim := ui.NewAnimated(b2f(initT.open), springFor(initT.open))
 	helloAnim := ui.NewAnimated(b2f(initT.hello), springFor(initT.open))
+	n.width, n.height, n.openness = wAnim, hAnim, openAnim
 
-	ui.Watch(targetMemo.Get, func(t, _ notchTarget) {
+	ui.Watch(targetMemo.Get, func(t, prev notchTarget) {
 		sp := springFor(t.open)
-		wAnim.Animate(t.w, sp)
-		hAnim.Animate(t.h, sp)
+		switch {
+		case t.w0 != prev.w0 || t.h0 != prev.h0 || t.real != prev.real:
+			wAnim.Jump(t.w)
+			hAnim.Jump(t.h)
+		case t.open == prev.open && t.hello == prev.hello && t.w == prev.w && t.h != prev.h:
+			hAnim.Animate(t.h, ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut})
+		default:
+			wAnim.Animate(t.w, sp)
+			hAnim.Animate(t.h, sp)
+		}
 		openAnim.Animate(b2f(t.open), sp)
 		helloAnim.Animate(b2f(t.hello), sp)
 	})
@@ -420,8 +491,8 @@ func (n *notch) view() {
 			return
 		}
 		open := openAnim.Peek()
-		foot := 10 + 18*open
-		flare := 6 + 8*open
+		foot := min(10+18*open, w/2, h/2)
+		flare := min(6+8*open, h/2)
 		path := shape(r.X+cx, w, h, flare, foot)
 		if open > 0.05 {
 			p.Shadow(ui.Rect{X: r.X + cx - w/2, Y: r.Y + h - 40, W: w, H: 40}, foot, 0, 14, 30, -6, style.RGBA(0, 0, 0, 0.45*open))
@@ -451,10 +522,21 @@ func (n *notch) view() {
 				}
 				ui.Show(func() bool {
 					a.settingsRev.Get()
-					show := (a.settings.Notch && a.settings.NotchActivity) || helloAnim.Get() > 0.02
+					n.rev.Get()
+					show := (a.settings.Notch && a.settings.NotchActivity && (n.real || a.settings.NotchVirtual || n.open)) || helloAnim.Get() > 0.02
 					return show && (1-openAnim.Get()) >= 0.02
 				}, func() {
-					n.compact(tr, openAnim)
+					ui.DynamicOn(n.housingHeight, func(h float32) {
+						n.compact(tr, openAnim, h)
+					})
+				})
+				ui.Show(func() bool {
+					a.settingsRev.Get()
+					n.rev.Get()
+					return a.settings.Notch && a.settings.NotchLyrics && !n.hello &&
+						(n.real || a.settings.NotchVirtual) && 1-openAnim.Get() >= 0.02
+				}, func() {
+					n.compactLyrics(tr, openAnim)
 				})
 				ui.Show(func() bool {
 					return helloAnim.Get()*(1-openAnim.Get()) >= 0.02
@@ -476,12 +558,12 @@ func (n *notch) view() {
 }
 
 // compact shows the cover on the housing's left and the levels on its right.
-func (n *notch) compact(tr *music.Track, openAnim *ui.Animated) {
+func (n *notch) compact(tr *music.Track, openAnim *ui.Animated, h float32) {
 	a := n.a
-	s := n.h0 - 12
+	s := max(0, h-12)
 	ui.Row().Style(
 		style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0),
-		style.Height(n.h0), style.Padding(0, 7, 0, 7), style.Align(style.Center),
+		style.Height(h), style.Padding(0, 7, 0, 7), style.Align(style.Center),
 		ui.LiveOpacity(func() float32 { return 1 - openAnim.Get() }),
 	).Children(func() {
 		a.cover(tr.Album.ImageURL, 96, s, s*0.28)
@@ -515,13 +597,15 @@ func (n *notch) levels(tr *music.Track, w, h float32, count int) {
 
 func (n *notch) expanded(tr *music.Track, openAnim *ui.Animated, wFn func() float32) {
 	a := n.a
+	a.watchPlaybackClock()
+	const gap = 12
 	col := ui.Column().Style(
 		style.Position(style.Absolute),
-		style.Top(n.h0+6),
+		style.Top(func() style.Length { return style.Length(n.housingHeight() + 6) }),
 		style.Left(func() style.Length { return style.Length((wFn() - notchOpenW) / 2) }),
 		style.Width(notchOpenW),
 		style.Padding(8, 22, 16, 22),
-		style.Gap(12),
+		style.Gap(gap),
 		ui.LiveOpacity(func() float32 { return max(0, openAnim.Get()*1.4-0.4) }),
 		ui.LivePose(func() style.Transform { return style.Transform{Y: (1 - openAnim.Get()) * -10} }),
 	)
@@ -556,6 +640,12 @@ func (n *notch) expanded(tr *music.Track, openAnim *ui.Animated, wFn func() floa
 			a.likeButton(tr, 17, white.Alpha(0.6)).Key("notch-like")
 			n.levels(tr, 26, 22, 5)
 		})
+		ui.Show(func() bool {
+			a.settingsRev.Get()
+			return a.settings.Notch && a.settings.NotchLyrics && n.lyricFrame.Get().current.text != ""
+		}, func() {
+			n.expandedLyrics(notchExpandedLyricH - gap)
+		})
 		ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
 			ui.Text(func() string { return clock(a.ps.pos.Get()) }).Style(style.FontSize(10.5), style.FontFeatures("tnum"), style.TextColor(white.Alpha(0.5)), style.Width(30))
 			a.scrubber(&n.scrub, white.Alpha(0.18), white.Alpha(0.9), 14, nil).Key("notch-scrub").Style(style.Grow(1))
@@ -573,7 +663,7 @@ func (n *notch) helloRow(helloAnim, openAnim *ui.Animated, wFn func() float32) {
 	shownFn := func() float32 { return helloAnim.Get() * (1 - openAnim.Get()) }
 	row := ui.Row().Style(
 		style.Position(style.Absolute),
-		style.Top(n.h0+2),
+		style.Top(func() style.Length { return style.Length(n.housingHeight() + 2) }),
 		style.Left(func() style.Length { return style.Length((wFn() - notchHelloW) / 2) }),
 		style.Width(notchHelloW),
 		style.Padding(6, 14, 14, 20),
@@ -583,13 +673,21 @@ func (n *notch) helloRow(helloAnim, openAnim *ui.Animated, wFn func() float32) {
 		ui.LivePose(func() style.Transform { return style.Transform{Y: (1 - shownFn()) * -8} }),
 	)
 	row.Children(func() {
-		title, hint := T("Control playback from the notch"), T("Rest the pointer here to pause or skip")
-		if !n.real {
-			title, hint = T("Control playback from the top of the screen"), T("Move the pointer to the top center to pause or skip")
-		}
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-			ui.Text(title).Style(style.FontSize(13.5), style.FontWeight(700), style.SingleLine(true))
-			ui.Text(hint).Style(style.FontSize(11.5), style.TextColor(white.Alpha(0.55)), style.SingleLine(true))
+			ui.Text(func() string {
+				n.rev.Get()
+				if n.real {
+					return T("Control playback from the notch")
+				}
+				return T("Control playback from the top of the screen")
+			}).Style(style.FontSize(13.5), style.FontWeight(700), style.SingleLine(true))
+			ui.Text(func() string {
+				n.rev.Get()
+				if n.real {
+					return T("Rest the pointer here to pause or skip")
+				}
+				return T("Move the pointer to the top center to pause or skip")
+			}).Style(style.FontSize(11.5), style.TextColor(white.Alpha(0.55)), style.SingleLine(true))
 		})
 		b := ui.ButtonBase().Key("keep").Style(style.Padding(6, 14), style.Radius(999), style.Background(a.pal.accent)).FocusRing(false).Label(T("Turn On the Notch Player"))
 		b.Children(func() { ui.Text(T("Turn On")).Style(style.FontSize(12.5), style.FontWeight(600)) })
@@ -605,7 +703,7 @@ func (n *notch) idle(openAnim *ui.Animated, wFn func() float32) {
 	ui.Show(func() bool { return openAnim.Get() >= 0.02 }, func() {
 		ui.Row().Style(
 			style.Position(style.Absolute),
-			style.Top(n.h0+4),
+			style.Top(func() style.Length { return style.Length(n.housingHeight() + 4) }),
 			style.Left(func() style.Length { return style.Length((wFn() - notchIdleW) / 2) }),
 			style.Width(notchIdleW),
 			style.Padding(10, 20, 14, 20),

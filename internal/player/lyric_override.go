@@ -94,6 +94,7 @@ func (p *Player) useManualLyrics(key string, lines []lyrics.Line) {
 	}
 	p.manual.active = key
 	p.lyrics, p.lyricsLoaded, p.lyricsCatalogue = lines, true, false
+	p.stateChanged()
 }
 
 // ResetManualLyrics forgets only this explicit choice and resumes source-first
@@ -112,6 +113,7 @@ func (p *Player) ResetManualLyrics(t *music.Track) error {
 	}
 	p.manual.active = ""
 	p.lyrics, p.lyricsLoaded, p.lyricsCatalogue = nil, false, false
+	p.stateChanged()
 	p.loadLyrics(p.gen, p.sourceOf(p.track), *p.track)
 	return nil
 }

@@ -84,6 +84,32 @@ func TestNowPlayingFrameBudget(t *testing.T) {
 	}
 }
 
+// A held lyric, an instrumental gap and cleared lyrics do not poll for frames.
+// Seeking and geometry changes may request a frame, but must settle again.
+func TestNotchLyricsIdleFrameBudget(t *testing.T) {
+	a, n, tt := notchLyricsFixture()
+	n.open = true
+	n.bump()
+	for _, pos := range []time.Duration{12 * time.Second, 35 * time.Second} {
+		a.pl.Seek(pos)
+		settled(tt)
+		tt.Advance(time.Second)
+		if tt.FrameRequested() {
+			t.Fatalf("held notch at %v asks for frames", pos)
+		}
+	}
+	a.pl.SetLyrics(nil)
+	n.open = false
+	n.setGeometry(200, 24, false)
+	a.settings.NotchVirtual = true
+	bump(a.settingsRev)
+	settled(tt)
+	tt.Advance(time.Second)
+	if tt.FrameRequested() {
+		t.Fatal("cleared virtual notch asks for frames")
+	}
+}
+
 // Home with a source's own page, its feature card at rest while nothing plays,
 // asks for no frames once shown.
 func TestHomeFrameBudget(t *testing.T) {

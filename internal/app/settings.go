@@ -36,6 +36,9 @@ type settings struct {
 	// NotchActivity shows the cover and the music's levels beside the
 	// notch while music plays, which hides the menu bar there.
 	NotchActivity bool `json:"notchActivity"`
+	// NotchLyrics shows the current lyric in the compact player and the
+	// current and next lines when it opens.
+	NotchLyrics bool `json:"notchLyrics"`
 	// NotchVirtual keeps a notch of the app's own showing at the top of a
 	// display without one; else it shows only while the pointer asks.
 	NotchVirtual bool `json:"notchVirtual"`

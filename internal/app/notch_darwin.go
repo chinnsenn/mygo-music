@@ -26,7 +26,8 @@ func notchSize() (w, h float64, ok bool) {
 	frame := objc.Send[nsRect](s, objc.RegisterName("frame"))
 	left := objc.Send[nsRect](s, objc.RegisterName("auxiliaryTopLeftArea"))
 	right := objc.Send[nsRect](s, objc.RegisterName("auxiliaryTopRightArea"))
-	return frame.Size.W - left.Size.W - right.Size.W, insets.Top, true
+	w = frame.Size.W - left.Size.W - right.Size.W
+	return w, insets.Top, w > 0 && left.Size.W > 0 && right.Size.W > 0
 }
 
 // menuBarHeight returns the height of the menu bar of the display with it.
@@ -37,7 +38,12 @@ func menuBarHeight() float64 {
 	}
 	f := objc.Send[nsRect](s, objc.RegisterName("frame"))
 	v := objc.Send[nsRect](s, objc.RegisterName("visibleFrame"))
-	return f.Origin.Y + f.Size.H - (v.Origin.Y + v.Size.H)
+	if h := f.Origin.Y + f.Size.H - (v.Origin.Y + v.Size.H); h > 0 {
+		return h
+	}
+	// With automatic hiding, visibleFrame can reach the screen edge.
+	bar := objc.ID(objc.GetClass("NSStatusBar")).Send(objc.RegisterName("systemStatusBar"))
+	return objc.Send[float64](bar, objc.RegisterName("thickness"))
 }
 
 // raiseAboveMenuBar puts a window above the menu bar, where the notch is,

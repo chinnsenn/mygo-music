@@ -12,6 +12,7 @@ import (
 	"mygo-music/internal/lyrics"
 	"mygo-music/internal/lyrics/source"
 	"mygo-music/internal/music"
+	"mygo-music/internal/player"
 )
 
 type manualSearcher struct {
@@ -44,6 +45,58 @@ func manualSearchApp(t *testing.T) (*app, chan func()) {
 	a.nowPlaying.Set(true)
 	a.pl.SetLyricStore(newLyricChoicesStore(filepath.Join(t.TempDir(), "choices.json")))
 	return a, ch
+}
+
+// Same-count manual replacement updates the notch immediately. Reset clears
+// the manual lines before the offline source's timed lyrics return through post.
+func TestManualLyricsUpdateNotch(t *testing.T) {
+	a := newTestApp()
+	ch := posts(a)
+	a.pl = player.New(func(fn func()) {
+		a.post(func() { fn(); a.syncPlayer() })
+	})
+	a.pl.OnState = a.syncPlayer
+	a.pl.Source = a.sourceByID
+	a.pl.SetLyricStore(newLyricChoicesStore(filepath.Join(t.TempDir(), "choices.json")))
+	a.pl.SetLyricFallback(true)
+	tr := song("manual", "星光与海风", "清风乐队")
+	tr.Source = "fake"
+	a.pl.Cue([]music.Track{tr})
+	fake(a).lyrics = func(string) (*music.Lyrics, error) {
+		return &music.Lyrics{LRC: "[00:10.00]原来的海风轻轻吹过\n[00:20.00]原来的下一句"}, nil
+	}
+	a.settings.Notch, a.settings.NotchLyrics = true, true
+	n := &notch{a: a, w0: 185, h0: 32, real: true, winW: notchWindowW, winH: notchWindowH}
+	a.notch = n
+	a.pl.Hold(12 * time.Second)
+	tt := ui.NewTester(n.view, n.winW, n.winH)
+	previous := ""
+	for _, text := range []string{notchCurrentSample, notchNextSample} {
+		res := source.Result{LRC: "[00:10.00]" + text + "\n[00:20.00]远方还有回响"}
+		if err := a.pl.ApplyManualLyrics(a.pl.Current(), res); err != nil {
+			t.Fatal(err)
+		}
+		settled(tt)
+		notchLyricVisible(t, tt, text, true)
+		if previous != "" {
+			notchLyricVisible(t, tt, previous, false)
+		}
+		previous = text
+	}
+	if err := a.pl.ResetManualLyrics(a.pl.Current()); err != nil {
+		t.Fatal(err)
+	}
+	settled(tt)
+	notchLyricVisible(t, tt, previous, false)
+	if lines, loaded := a.pl.Lyrics(); len(lines) != 0 || loaded {
+		t.Fatal("reset did not immediately clear manual lyrics")
+	}
+	until(t, ch, func() bool { _, loaded := a.pl.Lyrics(); return loaded })
+	settled(tt)
+	notchLyricVisible(t, tt, "原来的海风轻轻吹过", true)
+	if a.pl.HasManualLyrics(a.pl.Current()) || a.pl.Position() != 12*time.Second {
+		t.Fatal("reset retained choice or changed playback")
+	}
 }
 
 // Editing the search form, previewing and applying persist lyrics without playback changes.
