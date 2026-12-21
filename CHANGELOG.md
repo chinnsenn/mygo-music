@@ -7,19 +7,34 @@ All notable changes to MyGo Music are written down here. Versions follow [Semant
 ### Added
 
 - While Cross-Source Lyrics is enabled, the current song's menu offers Search Lyrics. Edit the title and artist, search the configured catalogues, preview timed lyrics and translations, save a manual choice, or restore automatic matching. Choices persist across restarts and remain saved while the feature is off; changing the song, disabling the feature or changing catalogue settings cancels the search and rejects obsolete results.
-
-## [0.1.26] - 2026-11-17
-
-Personal build with opt-in cross-source lyric fallback.
-
-### Added
-
 - Settings > Experiments > Cross-Source Lyrics is off by default and can fill in timed lyrics when a song's source has none. Choose up to three lyric sources in priority order, overall and per-request timeouts, hit and miss cache lifetimes and cache capacity; a separate button clears lyric lookup caches without deleting songs. Changes are saved and apply to the current song when enabled. Matching considers artist, title, album, duration and live versions, including Traditional and Simplified Chinese metadata. Local LRC and plugin-provided word timings take priority.
 
 ### Changed
 
 - Cross-Source Lyrics preferences appear only while enabled, in a compact indented form with contextual help instead of nested cards and repeated descriptions. Turning the feature off preserves its saved parameters.
 
+## [0.1.27] - 2026-12-13
+
+### Added
+
+- Coding agents such as Claude Code, Codex, Cursor and VS Code can control playback, search, play and queue music, read lyrics, like songs and make playlists over MCP (`mcp` subcommand). Settings > Coding Agents installs the server with a click, shows who's connected and what they did, and lets you turn agents off.
+- Songs' menus gain Play Next and Add to Queue.
+
+### Changed
+
+- Cut idle CPU and memory use in Now Playing and caches: lyrics and the stage redraw only when the line or word changes, Now Playing releases its backdrop canvases when it closes, cover, page and playlist caches are bounded, and vinyl and cassette art renders only for the style in use.
+- Updated MyGo to v1.0.0-beta.12.
+
+## [0.1.26] - 2026-11-25
+
+### Added
+
+- Plugins in the sidebar lists the plugins others published on GitHub, a page at a time, with a search, to install with a click. A plugin just installed shows on the Installed tab, scrolled to and marked.
+- Plugins can name an icon in `plugin.json`. One installed from GitHub without one shows its owner's picture.
+
+### Changed
+
+- The plugins installed moved from Settings to the Plugins page in the main window, a card each, with what each asks for under it. A plugin that needs setting up takes you there.
 ## [0.1.25] - 2026-11-14
 
 ### Added
@@ -265,7 +280,8 @@ Personal build with opt-in cross-source lyric fallback.
 
 The first release: a native music player that plays your local files and gets everything else from plugins.
 
-[0.1.26]: https://github.com/chinnsenn/mygo-music/compare/v0.1.25...951d285a7668b95ec75acd7d5a2e1235124f8359
+[0.1.27]: https://github.com/egoist/mygo-music/compare/v0.1.26...v0.1.27
+[0.1.26]: https://github.com/egoist/mygo-music/compare/v0.1.25...v0.1.26
 [0.1.25]: https://github.com/egoist/mygo-music/compare/v0.1.24...v0.1.25
 [0.1.24]: https://github.com/egoist/mygo-music/compare/v0.1.23...v0.1.24
 [0.1.23]: https://github.com/egoist/mygo-music/compare/v0.1.22...v0.1.23

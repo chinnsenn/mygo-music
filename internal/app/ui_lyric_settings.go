@@ -1,6 +1,7 @@
 package app
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mygo-music/internal/lyrics/source"
@@ -26,13 +27,13 @@ var (
 
 // lyricSettingsGroup keeps subordinate preferences compact, using indentation
 // for hierarchy and contextual help instead of another bordered settings card.
-func (a *app) lyricSettingsGroup(c *ui.Context, p palette, query string) {
-	a.lyricSettings(c, func(label, desc string, control func()) {
+func (a *app) lyricSettingsGroup(_ *ui.Context, p palette, query string) {
+	a.lyricSettings(nil, func(label, desc string, control func()) {
 		if query != "" && !settingsMatch(query, label, desc) {
 			return
 		}
-		ui.Row(c).MinHeight(36).Gap(16).AlignItems(ui.Center).Tooltip(desc).Children(func() {
-			ui.Text(c, label).FontSize(12.5).TextColor(p.muted).Grow(1).Shrink(1).MinWidth(0)
+		ui.Row().Style(style.MinHeight(36), style.Gap(16), style.Align(style.Center)).Tooltip(desc).Children(func() {
+			ui.Text(label).Style(style.FontSize(12.5), style.TextColor(p.muted), style.Grow(1), style.Shrink(1), style.MinWidth(0))
 			control()
 		})
 	})
@@ -40,49 +41,49 @@ func (a *app) lyricSettingsGroup(c *ui.Context, p palette, query string) {
 
 // lyricSettings draws preferences inside the enabled fallback's child group.
 // Hiding the group preserves the saved lookup and cache preferences.
-func (a *app) lyricSettings(c *ui.Context, row settingsRow) {
+func (a *app) lyricSettings(_ *ui.Context, row settingsRow) {
 	cfg := &a.settings.LyricConfig
-	a.lyricSourceRow(c, row, cfg, 0, "lyric-source-first", N("First Lyric Source"), N("Where cross-source lyrics are looked up first; the song's own source still comes first."))
-	a.lyricSourceRow(c, row, cfg, 1, "lyric-source-second", N("Second Lyric Source"), N("Asked when the first source has no lyrics."))
-	a.lyricSourceRow(c, row, cfg, 2, "lyric-source-third", N("Third Lyric Source"), N("Asked last."))
-	a.lyricNumberRow(c, row, "lyric-lookup-timeout", N("Lookup Timeout"), N("How long all the lyric sources may take together."),
+	a.lyricSourceRow(row, cfg, 0, "lyric-source-first", N("First Lyric Source"), N("Where cross-source lyrics are looked up first; the song's own source still comes first."))
+	a.lyricSourceRow(row, cfg, 1, "lyric-source-second", N("Second Lyric Source"), N("Asked when the first source has no lyrics."))
+	a.lyricSourceRow(row, cfg, 2, "lyric-source-third", N("Third Lyric Source"), N("Asked last."))
+	a.lyricNumberRow(row, "lyric-lookup-timeout", N("Lookup Timeout"), N("How long all the lyric sources may take together."),
 		lyricTimeoutSeconds, "second", N("Off"), cfg.TimeoutSeconds, func(v int) {
 			cfg.TimeoutSeconds = v
 			a.changed()
 		})
-	a.lyricNumberRow(c, row, "lyric-http-timeout", N("HTTP Request Timeout"), N("How long one request to a lyric source may take."),
+	a.lyricNumberRow(row, "lyric-http-timeout", N("HTTP Request Timeout"), N("How long one request to a lyric source may take."),
 		lyricHTTPTimeSeconds, "second", N("Off"), cfg.RequestTimeoutSeconds, func(v int) {
 			cfg.RequestTimeoutSeconds = v
 			a.changed()
 		})
-	a.lyricNumberRow(c, row, "lyric-hit-cache", N("Cache Hit Duration"), N("How long found lyrics are kept before asking again."),
+	a.lyricNumberRow(row, "lyric-hit-cache", N("Cache Hit Duration"), N("How long found lyrics are kept before asking again."),
 		lyricHitHours, "hour", N("No cache"), cfg.CacheHitHours, func(v int) {
 			cfg.CacheHitHours = v
 			a.changed()
 		})
-	a.lyricNumberRow(c, row, "lyric-miss-cache", N("Cache Miss Duration"), N("How long a source that had no lyrics is remembered."),
+	a.lyricNumberRow(row, "lyric-miss-cache", N("Cache Miss Duration"), N("How long a source that had no lyrics is remembered."),
 		lyricMissMinutes, "minute", N("No cache"), cfg.CacheMissMinutes, func(v int) {
 			cfg.CacheMissMinutes = v
 			a.changed()
 		})
-	a.lyricNumberRow(c, row, "lyric-cache-size", N("Cache Capacity"), N("How many songs' lyrics are remembered."),
+	a.lyricNumberRow(row, "lyric-cache-size", N("Cache Capacity"), N("How many songs' lyrics are remembered."),
 		lyricCacheEntries, "song", N("Off"), cfg.CacheEntries, func(v int) {
 			cfg.CacheEntries = v
 			a.changed()
 		})
 	row(T("Clear Lyric Cache"), T("Delete the lyrics kept from cross-source lookups."), func() {
-		if ui.Button(c.Key("clear-lyric-cache"), T("Clear")).Clicked() {
+		ui.Button(T("Clear")).Key("clear-lyric-cache").OnClick(func() {
 			if a.pl != nil {
 				a.pl.ClearLyricCache()
 			}
-		}
+		})
 	})
 }
 
 // lyricSourceRow offers the catalogues for one slot. Picking one that another
 // slot holds swaps the two, so a catalogue is still asked once, while None may
 // fill any number of them.
-func (a *app) lyricSourceRow(c *ui.Context, row settingsRow, cfg *source.Config, slot int, key, label, desc string) {
+func (a *app) lyricSourceRow(row settingsRow, cfg *source.Config, slot int, key, label, desc string) {
 	row(T(label), T(desc), func() {
 		names := make([]string, len(lyricSources)+1)
 		names[0] = T("None")
@@ -93,19 +94,22 @@ func (a *app) lyricSourceRow(c *ui.Context, row settingsRow, cfg *source.Config,
 				chosen = names[i+1]
 			}
 		}
-		if ui.Select(c.Key(key), &chosen, names).Label(T(label)).Width(170).Changed() {
-			for i, name := range names {
-				if name == chosen {
-					id := ""
-					if i > 0 {
-						id = lyricSources[i-1].id
+		choice(key, T(label), names,
+			func() int {
+				for i, name := range names {
+					if name == chosen {
+						return i
 					}
-					lyricSwapSource(cfg, slot, id)
-					a.changed()
-					return
 				}
-			}
-		}
+				return 0
+			}, func(i int) {
+				id := ""
+				if i > 0 {
+					id = lyricSources[i-1].id
+				}
+				lyricSwapSource(cfg, slot, id)
+				a.changed()
+			})
 	})
 }
 
@@ -128,7 +132,7 @@ func lyricSwapSource(cfg *source.Config, slot int, id string) {
 // lyricNumberRow offers preset numbers, in the row's unit. A value the file
 // already holds but the presets do not is offered too, so the row shows what
 // is actually set; zero shows as zero's label rather than a default.
-func (a *app) lyricNumberRow(c *ui.Context, row settingsRow, key, label, desc string, values []int, unit, zero string, cur int, pick func(int)) {
+func (a *app) lyricNumberRow(row settingsRow, key, label, desc string, values []int, unit, zero string, cur int, pick func(int)) {
 	row(T(label), T(desc), func() {
 		labels := make([]string, len(values), len(values)+1)
 		chosen := ""
@@ -142,18 +146,21 @@ func (a *app) lyricNumberRow(c *ui.Context, row settingsRow, key, label, desc st
 			chosen = lyricNumberLabel(cur, unit, zero)
 			labels = append(labels, chosen)
 		}
-		if ui.Select(c.Key(key), &chosen, labels).Label(T(label)).Width(170).Changed() {
-			for i, name := range labels {
-				if name == chosen {
-					value := cur
-					if i < len(values) {
-						value = values[i]
+		choice(key, T(label), labels,
+			func() int {
+				for i, name := range labels {
+					if name == chosen {
+						return i
 					}
-					pick(value)
-					return
 				}
-			}
-		}
+				return 0
+			}, func(i int) {
+				value := cur
+				if i < len(values) {
+					value = values[i]
+				}
+				pick(value)
+			})
 	})
 }
 

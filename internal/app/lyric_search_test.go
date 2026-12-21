@@ -41,7 +41,7 @@ func manualSearchApp(t *testing.T) (*app, chan func()) {
 	tr.Source = "fake"
 	a.pl.Cue([]music.Track{tr})
 	a.pl.SetLyrics(nil)
-	a.nowPlaying = true
+	a.nowPlaying.Set(true)
 	a.pl.SetLyricStore(newLyricChoicesStore(filepath.Join(t.TempDir(), "choices.json")))
 	return a, ch
 }
@@ -60,6 +60,7 @@ func TestManualLyricSearchInteraction(t *testing.T) {
 	}
 	settled(tt)
 	s := a.lyricSearch
+	t.Logf("lyric search open=%v signal=%v texts=%q", s.open, s.openSignal.Get(), tt.Texts())
 	defer s.close()
 	queries := make(chan source.Query, 1)
 	cand := source.Candidate{Provider: "test", Ref: "one", Title: "Correct recording", Artist: "Artist", Duration: 200 * time.Second}
@@ -69,7 +70,9 @@ func TestManualLyricSearchInteraction(t *testing.T) {
 	}, fetch: func(context.Context, source.Candidate) (source.Result, error) {
 		return source.Result{LRC: "[00:01.00]chosen", Translation: "[00:01.00]translation"}, nil
 	}}}
-	clickLyricRole(t, tt, ui.RoleTextField, T("Song Title"))
+	if err := tt.Click(T("Song Title")); err != nil {
+		t.Fatal(err)
+	}
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("Correct title")
 	tt.Key(0, ui.KeyEnter)
@@ -130,7 +133,7 @@ func TestManualLyricSearchGatingAndDismissal(t *testing.T) {
 	settled(tt)
 	tt.Key(0, ui.KeyEscape)
 	settled(tt)
-	if s.open || ctx.Err() == nil || !a.nowPlaying {
+	if s.open || ctx.Err() == nil || !a.nowPlaying.Get() {
 		t.Fatal("Escape failed to cancel search or closed Now Playing")
 	}
 	a.openLyricSearch(a.pl.Current())

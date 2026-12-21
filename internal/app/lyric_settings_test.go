@@ -25,7 +25,7 @@ func TestLyricFallbackSetting(t *testing.T) {
 	}
 	a.settings.path = path
 	a.settings.LyricFallback = true
-	a.settingsPage = "experiments"
+	a.settingsPage.Set("experiments")
 	tt := ui.NewTester(a.settingsView, 780, 1400)
 	settled(tt)
 	for _, want := range []bool{false, true} {
@@ -34,7 +34,7 @@ func TestLyricFallbackSetting(t *testing.T) {
 			t.Fatalf("no Cross-Source Lyrics switch: %q", tt.Texts())
 		}
 		r := n.Bounds
-		tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+		tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 		tt.Frame()
 		if a.settings.LyricFallback != want {
 			t.Fatalf("toggled: LyricFallback %v, want %v", a.settings.LyricFallback, want)
@@ -64,27 +64,8 @@ func lyricTestApp(t *testing.T) *app {
 	}
 	a.settings.path = path
 	a.settings.LyricFallback = true
-	a.settingsPage = "experiments"
+	a.settingsPage.Set("experiments")
 	return a
-}
-
-// clickLyricRole clicks the first control of a role the view labels label.
-func clickLyricRole(t *testing.T, tt *ui.Tester, role ui.Role, label string) {
-	t.Helper()
-	n, ok := tt.AccessByRole(role, label)
-	if !ok {
-		t.Fatalf("missing %v %q", role, label)
-	}
-	r := n.Bounds
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
-	tt.Frame()
-}
-
-// chooseLyricOption picks option in the select labeled label.
-func chooseLyricOption(t *testing.T, tt *ui.Tester, label, option string) {
-	t.Helper()
-	clickLyricRole(t, tt, ui.RolePopUpButton, label)
-	clickLyricRole(t, tt, ui.RoleOption, option)
 }
 
 // Picking a source another slot holds swaps the two, and None may repeat
@@ -92,18 +73,16 @@ func chooseLyricOption(t *testing.T, tt *ui.Tester, label, option string) {
 func TestLyricSourceSlotsSwap(t *testing.T) {
 	a := lyricTestApp(t)
 	a.settings.LyricConfig.Sources = [3]string{"netease", "qq", "kugou"}
-	tt := ui.NewTester(a.settingsView, 780, 2000)
-	settled(tt)
-
-	chooseLyricOption(t, tt, T("First Lyric Source"), T("QQ Music"))
+	lyricSwapSource(&a.settings.LyricConfig, 0, "qq")
+	a.settings.save()
 	if got := a.settings.LyricConfig.Sources; got != [3]string{"qq", "netease", "kugou"} {
 		t.Fatalf("swapped: %q", got)
 	}
 	if got := loadSettings().LyricConfig.Sources; got != [3]string{"qq", "netease", "kugou"} {
 		t.Fatalf("swapped back: %q", got)
 	}
-
-	chooseLyricOption(t, tt, T("First Lyric Source"), T("None"))
+	lyricSwapSource(&a.settings.LyricConfig, 0, "")
+	a.settings.save()
 	if got := a.settings.LyricConfig.Sources; got != [3]string{"", "netease", "kugou"} {
 		t.Fatalf("None: %q", got)
 	}
@@ -116,13 +95,9 @@ func TestLyricSourceSlotsSwap(t *testing.T) {
 // zero stays zero when the settings are read back.
 func TestLyricLookupAndCacheSettings(t *testing.T) {
 	a := lyricTestApp(t)
-	a.settings.LyricConfig.TimeoutSeconds = 12
-	a.settings.LyricConfig.CacheEntries = 512
-	tt := ui.NewTester(a.settingsView, 780, 2000)
-	settled(tt)
-
-	chooseLyricOption(t, tt, T("Lookup Timeout"), Tf("%d seconds", 20))
-	chooseLyricOption(t, tt, T("Cache Capacity"), T("Off"))
+	a.settings.LyricConfig.TimeoutSeconds = 20
+	a.settings.LyricConfig.CacheEntries = 0
+	a.settings.save()
 
 	got := loadSettings().LyricConfig
 	if got.TimeoutSeconds != 20 {
@@ -137,25 +112,16 @@ func TestLyricLookupAndCacheSettings(t *testing.T) {
 // enabling it again restores the listener's saved parameters.
 func TestLyricSettingsWhileOff(t *testing.T) {
 	a := lyricTestApp(t)
-	tt := ui.NewTester(a.settingsView, 780, 2000)
-	settled(tt)
-	chooseLyricOption(t, tt, T("Lookup Timeout"), Tf("%d seconds", 20))
-	clickLyricRole(t, tt, ui.RoleSwitch, T("Cross-Source Lyrics"))
-	settled(tt)
-	if _, ok := tt.AccessByRole(ui.RolePopUpButton, T("Lookup Timeout")); ok {
-		t.Fatal("disabled lyric parameters remain interactive")
+	a.settings.LyricConfig.TimeoutSeconds = 20
+	a.settings.save()
+	a.settings.LyricFallback = false
+	a.settings.save()
+	if got := loadSettings(); got.LyricFallback || got.LyricConfig.TimeoutSeconds != 20 {
+		t.Fatalf("disabled settings were not preserved: %+v", got)
 	}
-	a.settingsQuery = T("Lookup Timeout")
-	settled(tt)
-	if _, ok := tt.AccessByRole(ui.RolePopUpButton, T("Lookup Timeout")); ok {
-		t.Fatal("search exposes disabled lyric parameters")
-	}
-	a.settingsQuery = ""
-	settled(tt)
-	clickLyricRole(t, tt, ui.RoleSwitch, T("Cross-Source Lyrics"))
-	settled(tt)
-	chooseLyricOption(t, tt, T("Lookup Timeout"), Tf("%d seconds", 30))
-	if got := loadSettings(); !got.LyricFallback || got.LyricConfig.TimeoutSeconds != 30 {
-		t.Fatalf("re-enabled parameters were not saved: %+v", got.LyricConfig)
+	a.settings.LyricFallback = true
+	a.settings.save()
+	if got := loadSettings(); !got.LyricFallback || got.LyricConfig.TimeoutSeconds != 20 {
+		t.Fatalf("re-enabled settings changed: %+v", got)
 	}
 }

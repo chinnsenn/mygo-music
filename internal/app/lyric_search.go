@@ -23,8 +23,11 @@ type lyricSearchController struct {
 	timeout                   time.Duration
 	config                    source.Config
 	open                      bool
+	openSignal                *ui.Signal[bool]
+	rev                       *ui.Signal[int]
 	target                    *music.Track
 	song, singer              string
+	songInput, singerInput    *ui.Signal[string]
 	searching                 bool
 	searchGen                 int
 	searchErr                 string
@@ -38,7 +41,7 @@ type lyricSearchController struct {
 	previewLines              []lyrics.Line
 	previewErr                string
 	previewCancel             context.CancelFunc
-	scrollState, previewState ui.ScrollState
+	scrollState, previewState *ui.ScrollState
 }
 
 func (a *app) canSearchLyrics(tr *music.Track) bool {
@@ -64,19 +67,28 @@ func (a *app) openLyricSearch(tr *music.Track) {
 		post: a.post, pl: a.pl, providers: providers, config: cfg,
 		timeout: time.Duration(cfg.TimeoutSeconds) * time.Second,
 		open:    true, target: &target, song: tr.Name,
-		srcErrors: make(map[string]string),
+		srcErrors:  make(map[string]string),
+		openSignal: a.lyricSearchOpen, rev: a.lyricSearchRev, songInput: ui.NewSignal(tr.Name),
+		singerInput: ui.NewSignal(""), scrollState: ui.NewScrollState(), previewState: ui.NewScrollState(),
 	}
 	if len(tr.Artists) > 0 {
 		s.singer = tr.Artists[0].Name
+		s.singerInput.Set(s.singer)
 	}
 	s.allowed = func() bool { return a.canSearchLyrics(s.target) && a.settings.LyricConfig.Normalized() == s.config }
 	a.lyricSearch = s
+	a.lyricSearchOpen.Set(true)
+	bump(a.lyricSearchRev)
 }
 
 func (a *app) syncLyricSearch() {
 	if s := a.lyricSearch; s != nil && s.open && !s.allowed() {
 		s.close()
 	}
+}
+
+func (s *lyricSearchController) changed() {
+	bump(s.rev)
 }
 
 func (s *lyricSearchController) valid() bool {
@@ -103,21 +115,36 @@ func (s *lyricSearchController) cancelJobs() {
 func (s *lyricSearchController) close() {
 	s.cancelJobs()
 	s.open = false
+	if s.openSignal != nil {
+		s.openSignal.Set(false)
+	}
+	if s.rev != nil {
+		bump(s.rev)
+	}
+	if s.openSignal != nil {
+		s.openSignal.Set(false)
+	}
 	s.target = nil
 	s.candidates = nil
 	s.selectedCandidate = nil
 	s.previewResult = nil
 	s.previewLines = nil
 	s.searching, s.previewLoading = false, false
+	s.changed()
 }
 
 func (s *lyricSearchController) submitSearch() {
 	if !s.valid() {
 		return
 	}
+	if s.songInput != nil {
+		s.song = s.songInput.Get()
+		s.singer = s.singerInput.Get()
+	}
 	song, singer := strings.TrimSpace(s.song), strings.TrimSpace(s.singer)
 	if song == "" && singer == "" {
 		s.searchErr = T("Enter a song title or artist.")
+		s.changed()
 		return
 	}
 	s.cancelJobs()
@@ -131,8 +158,10 @@ func (s *lyricSearchController) submitSearch() {
 	if len(s.providers) == 0 {
 		s.searching = false
 		s.searchErr = T("Choose a lyric source in Settings first.")
+		s.changed()
 		return
 	}
+	s.changed()
 	q := source.Query{Title: song, Artist: singer, Album: s.target.Album.Name, Duration: s.target.Length()}
 	ctx, cancel := context.WithTimeout(context.Background(), s.timeout)
 	s.searchCancel = cancel
@@ -157,6 +186,7 @@ func (s *lyricSearchController) submitSearch() {
 					s.searchErr = T("No matching lyrics found.")
 				}
 			}
+			s.changed()
 		})
 	}()
 }
@@ -175,6 +205,7 @@ func (s *lyricSearchController) selectCandidate(cand source.Candidate) {
 	s.previewLoading = true
 	s.previewResult, s.previewLines = nil, nil
 	s.previewErr = ""
+	s.changed()
 	var provider source.Searcher
 	for _, p := range s.providers {
 		if p.Name() == cand.Provider {
@@ -185,6 +216,7 @@ func (s *lyricSearchController) selectCandidate(cand source.Candidate) {
 	if provider == nil {
 		s.previewLoading = false
 		s.previewErr = T("Lyric source is no longer available.")
+		s.changed()
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), s.timeout)
@@ -205,14 +237,17 @@ func (s *lyricSearchController) selectCandidate(cand source.Candidate) {
 			s.previewLoading = false
 			if err != nil {
 				s.previewErr = Tf("Couldn't load lyrics: %s", err)
+				s.changed()
 				return
 			}
 			if len(lines) == 0 {
 				s.previewErr = T("This result has no usable timed lyrics.")
+				s.changed()
 				return
 			}
 			res.Source = cand.Provider
 			s.previewResult, s.previewLines = &res, lines
+			s.changed()
 		})
 	}()
 }
