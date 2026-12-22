@@ -415,15 +415,22 @@ func (st *barState) group(from, to int) float32 {
 	return s / float32(to-from)
 }
 
-func drawBars(p *ui.Painter, r ui.Rect, st *barState, n int, color style.Color, minH float32) {
-	gap := r.W / float32(n) * 0.38
-	w := (r.W - gap*float32(n-1)) / float32(n)
+func barSpacing(width, count float32) (barW, gap float32) {
+	gap = width / count * 0.38
+	return (width - gap*(count-1)) / count, gap
+}
+
+func (st *barState) barHeight(i, n int, height, minH float32) float32 {
 	per := player.Bands / n
+	// Shape the response: low bands are loud already.
+	v := st.group(i*per, (i+1)*per)
+	return max(minH, min(height, height*(v*v*1.15)))
+}
+
+func drawBars(p *ui.Painter, r ui.Rect, st *barState, n int, color style.Color, minH float32) {
+	w, gap := barSpacing(r.W, float32(n))
 	for i := range n {
-		// Shape the response: low bands are loud already.
-		v := st.group(i*per, (i+1)*per)
-		v = v * v * 1.15
-		h := max(minH, min(r.H, r.H*v))
+		h := st.barHeight(i, n, r.H, minH)
 		x := r.X + float32(i)*(w+gap)
 		p.Fill(ui.Rect{X: x, Y: r.Y + (r.H-h)/2, W: w, H: h}, color, w/2)
 	}

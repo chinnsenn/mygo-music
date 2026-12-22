@@ -1,6 +1,6 @@
 // [INPUT]: The notch's spring progress, panel geometry, and current track.
-// [OUTPUT]: Camera-safe shared cover geometry, the cover button, and compact levels.
-// [POS]: The notch player's shared motion and cover presentation.
+// [OUTPUT]: Camera-safe shared cover and spectrum geometry, with live levels in the cover's tint.
+// [POS]: The notch player's shared motion, cover and spectrum presentation.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 package app
@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"mygo-music/internal/music"
+	"mygo-music/internal/player"
 )
 
 // notchMotion describes the layout in DIPs from the panel's horizontal center.
@@ -136,13 +137,122 @@ func (n *notch) sharedCover(tr *music.Track, frame *ui.Memo[notchCoverFrame], mo
 	})
 }
 
-func (n *notch) compactLevels(tr *music.Track, openAnim *ui.Animated, h float32) {
-	ui.Row().Style(
-		style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0),
-		style.Height(h), style.Padding(0, notchWingInset, 0, notchWingInset),
-		style.Align(style.Center), style.Justify(style.End),
-		ui.LiveOpacity(func() float32 { return 1 - openAnim.Get() }),
-	).Children(func() {
-		n.levels(tr, 16, max(0, h-12)*0.7, 4)
+const (
+	notchHeaderGap      = 14
+	notchCompactLevelsW = 16
+	notchLevelsW        = 26
+	notchLevelsH        = 22
+	notchLikeIconSize   = 17
+	notchLikeSize       = notchLikeIconSize + 16
+)
+
+type notchLevelsFrame struct {
+	bounds         ui.Rect
+	opacity, morph float32
+}
+
+func (m notchMotion) compactLevels(width float32) ui.Rect {
+	h := max(0, m.housing-12) * 0.7
+	return ui.Rect{X: width/2 - notchWingInset - notchCompactLevelsW, Y: (m.housing - h) / 2, W: notchCompactLevelsW, H: h}
+}
+
+func (m notchMotion) expandedLevels() ui.Rect {
+	return ui.Rect{X: notchOpenW/2 - notchOpenInset - notchLevelsW, Y: m.expandedCover().Y + (notchCoverSize-notchLevelsH)/2, W: notchLevelsW, H: notchLevelsH}
+}
+
+func (m notchMotion) levels(lyrics notchLyricLayout) notchLevelsFrame {
+	expanded := m.expandedLevels()
+	compact := m.compactLevels(m.compactWidth)
+	if !m.activity || compact.H <= 0 {
+		if m.greeting > 0.02 && m.progress == 0 && compact.H > 0 {
+			return notchLevelsFrame{m.compactLevels(m.width), m.greeting, 0}
+		}
+		opacity := m.expandedOnlyOpacity(expanded)
+		if lyrics.shared {
+			gap := lyrics.bounds.Y - expanded.Y - expanded.H
+			opacity = min(opacity, notchProgress(gap/notchOpenGap))
+		}
+		return notchLevelsFrame{expanded, opacity, 1}
+	}
+
+	p := m.progress
+	w := notchMix(compact.W, expanded.W, p)
+	h := notchMix(compact.H, expanded.H, p)
+	y := notchMix(compact.Y, expanded.Y, p)
+	x := notchMix(compact.X, expanded.X, p)
+	if compact.X > expanded.X {
+		// The meter moves inward on a wide housing once its top clears the camera.
+		below := notchProgress((y - m.housing) / (expanded.Y - m.housing))
+		x = notchMix(compact.X, expanded.X, below)
+	}
+	return notchLevelsFrame{ui.Rect{X: x, Y: y, W: w, H: h}, 1, p}
+}
+
+func (m notchMotion) likeOpacity(levels notchLevelsFrame) float32 {
+	slot := m.expandedLevels()
+	right := slot.X - notchHeaderGap
+	top := slot.Y + (notchLevelsH-notchLikeSize)/2.0 + m.expandedShift()
+	room := min(m.width/2-right, m.height-top-notchLikeSize)
+	if levels.opacity > 0 {
+		// Reveal the button once the moving spectrum has passed its right edge.
+		room = min(room, levels.bounds.X-right)
+	}
+	return notchProgress(room / notchHeaderGap)
+}
+
+func (n *notch) sharedLevels(tr *music.Track, frame *ui.Memo[notchLevelsFrame], motion *ui.Memo[notchMotion]) {
+	a := n.a
+	box := ui.Box().Key("notch-levels").IgnoreInput(true).Style(
+		style.Position(style.Absolute),
+		style.Left(func() style.Length { return style.Length(frame.Get().bounds.X + motion.Get().width/2) }),
+		style.Top(func() style.Length { return style.Length(frame.Get().bounds.Y) }),
+		style.Width(func() style.Length { return style.Length(frame.Get().bounds.W) }),
+		style.Height(func() style.Length { return style.Length(frame.Get().bounds.H) }),
+		ui.LiveOpacity(func() float32 { return frame.Get().opacity }),
+	)
+	key := sized(tr.Album.ImageURL, notchCoverPixels)
+	ui.Effect(func() {
+		a.art.watch(key, false)
+		a.ps.playing.Get()
+		frame.Get()
+		box.Repaint()
 	})
+	box.Draw(func(p *ui.Painter, r ui.Rect) {
+		f := frame.Peek()
+		if r.Empty() || f.opacity <= 0 {
+			return
+		}
+		color := white
+		if art := a.art.get(key, false); art != nil && !art.failed {
+			color = art.tint.Mix(white, 0.35)
+		}
+		lv, live := a.pl.Levels()
+		n.bars.step(p.Now(), lv, live)
+		drawNotchBars(p, r, &n.bars, f.morph, color)
+		if live || n.bars.group(0, player.Bands) > 0.01 {
+			p.AnimationFrameRate(24)
+		}
+	})
+}
+
+func drawNotchBars(p *ui.Painter, r ui.Rect, st *barState, morph float32, color style.Color) {
+	const minH = 2.5
+	switch morph {
+	case 0:
+		drawBars(p, r, st, 4, color, minH)
+	case 1:
+		drawBars(p, r, st, 5, color, minH)
+	default:
+		w, gap := barSpacing(r.W, 4+morph)
+		for i := range 4 {
+			h := notchMix(st.barHeight(i, 4, r.H, minH), st.barHeight(i, 5, r.H, minH), morph)
+			x := r.X + float32(i)*(w+gap)
+			p.Fill(ui.Rect{X: x, Y: r.Y + (r.H-h)/2, W: w, H: h}, color, w/2)
+		}
+		// Grow the fifth bar and the gap before it from the right edge.
+		h := st.barHeight(4, 5, r.H, minH) * morph
+		x := r.X + r.W - w*morph
+		w *= morph
+		p.Fill(ui.Rect{X: x, Y: r.Y + (r.H-h)/2, W: w, H: h}, color, w/2)
+	}
 }

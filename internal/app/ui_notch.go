@@ -599,13 +599,9 @@ func (n *notch) view() {
 				ui.Show(func() bool { return cover.Get().opacity > 0 }, func() {
 					n.sharedCover(tr, cover, motion)
 				})
-				ui.Show(func() bool {
-					m := motion.Get()
-					return (m.activity || m.greeting > 0.02) && m.progress < 0.98
-				}, func() {
-					ui.DynamicOn(n.housingHeight, func(h float32) {
-						n.compactLevels(tr, openAnim, h)
-					})
+				levels := ui.NewMemo(func() notchLevelsFrame { return motion.Get().levels(lyrics.Get()) })
+				ui.Show(func() bool { return levels.Get().opacity > 0 }, func() {
+					n.sharedLevels(tr, levels, motion)
 				})
 				ui.Show(func() bool {
 					return helloAnim.Get()*(1-openAnim.Get()) >= 0.02
@@ -615,7 +611,7 @@ func (n *notch) view() {
 				ui.Show(func() bool {
 					return openAnim.Get() > 0.02
 				}, func() {
-					n.expanded(tr, motion, lyrics)
+					n.expanded(tr, motion, lyrics, levels)
 				})
 				ui.Show(func() bool { return lyrics.Get().opacity > 0 }, func() {
 					n.sharedLyrics(tr, motion, lyrics)
@@ -629,37 +625,13 @@ func (n *notch) view() {
 	})
 }
 
-// levels draws the music's levels in the cover's color.
-func (n *notch) levels(tr *music.Track, w, h float32, count int) {
-	a := n.a
-	box := ui.Box().Style(style.Width(w), style.Height(h))
-	key := sized(tr.Album.ImageURL, notchCoverPixels)
-	ui.Effect(func() {
-		a.art.watch(key, false)
-		a.ps.playing.Get()
-		box.Repaint()
-	})
-	box.Draw(func(p *ui.Painter, r ui.Rect) {
-		color := style.RGB(255, 255, 255)
-		if art := a.art.get(key, false); art != nil && !art.failed {
-			color = art.tint.Mix(white, 0.35)
-		}
-		lv, live := a.pl.Levels()
-		n.bars.step(p.Now(), lv, live)
-		drawBars(p, r, &n.bars, count, color, 2.5)
-		if live || n.bars.group(0, player.Bands) > 0.01 {
-			p.AnimationFrameRate(24)
-		}
-	})
-}
-
-func (n *notch) expanded(tr *music.Track, motion *ui.Memo[notchMotion], lyrics *ui.Memo[notchLyricLayout]) {
+func (n *notch) expanded(tr *music.Track, motion *ui.Memo[notchMotion], lyrics *ui.Memo[notchLyricLayout], levels *ui.Memo[notchLevelsFrame]) {
 	a := n.a
 	a.watchPlaybackClock()
 	col := ui.Column().Style(
 		style.Position(style.Absolute),
 		style.Top(func() style.Length { return style.Length(n.housingHeight() + notchOpenTop) }),
-		style.Left(func() style.Length { return style.Length((motion.Get().width - notchOpenW) / 2) }),
+		style.Left(func() style.Length { return style.Offset((motion.Get().width - notchOpenW) / 2) }),
 		style.Width(notchOpenW),
 		style.Padding(notchOpenPadding, notchOpenInset, 16, notchOpenInset),
 		style.Gap(notchOpenGap),
@@ -676,8 +648,10 @@ func (n *notch) expanded(tr *music.Track, motion *ui.Memo[notchMotion], lyrics *
 		return notchProgress((l.bounds.Y - bandEnd) / notchOpenGap)
 	})
 	headerHidden := func() bool { return headerOpacity.Get() <= 0 }
+	likeOpacity := ui.NewMemo(func() float32 { return motion.Get().likeOpacity(levels.Get()) })
+	likeHidden := func() bool { return likeOpacity.Get() <= 0 }
 	col.Children(func() {
-		ui.Row().Style(style.Gap(14), style.Align(style.Center), ui.LiveOpacity(headerOpacity)).
+		ui.Row().Style(style.Gap(notchHeaderGap), style.Align(style.Center), ui.LiveOpacity(headerOpacity)).
 			IgnoreInput(headerHidden).AccessHidden(headerHidden).Children(func() {
 			ui.Box().Style(style.Width(notchCoverSize), style.Height(notchCoverSize), style.Shrink(0)).IgnoreInput(true)
 			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(4)).Children(func() {
@@ -688,8 +662,10 @@ func (n *notch) expanded(tr *music.Track, motion *ui.Memo[notchMotion], lyrics *
 					a.artistLinks(tr, white.Alpha(0.55), white).Style(style.FontSize(12.5), style.SingleLine(true))
 				})
 			})
-			a.likeButton(tr, 17, white.Alpha(0.6)).Key("notch-like")
-			n.levels(tr, 26, 22, 5)
+			a.likeButton(tr, notchLikeIconSize, white.Alpha(0.6)).Key("notch-like").Style(
+				style.Width(notchLikeSize), style.Height(notchLikeSize), style.Shrink(0), ui.LiveOpacity(likeOpacity),
+			).IgnoreInput(likeHidden).AccessHidden(likeHidden)
+			ui.Box().Style(style.Width(notchLevelsW), style.Height(notchLevelsH), style.Shrink(0)).IgnoreInput(true)
 		})
 		ui.Show(func() bool {
 			a.settingsRev.Get()

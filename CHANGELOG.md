@@ -12,7 +12,7 @@ All notable changes to MyGo Music are written down here. Versions follow [Semant
 
 ### Changed
 
-- The Notch Player's cover and lyric lines move smoothly between the collapsed and expanded layouts and stay clear of the MacBook camera housing.
+- The Notch Player's cover, spectrum meter and lyric lines move smoothly between the collapsed and expanded layouts, reverse without jumping and stay clear of the MacBook camera housing and one another.
 - Cross-Source Lyrics preferences appear only while enabled, in a compact indented form with contextual help instead of nested cards and repeated descriptions. Turning the feature off preserves its saved parameters.
 
 ## [0.1.27] - 2026-12-13

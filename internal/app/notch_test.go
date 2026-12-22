@@ -329,8 +329,8 @@ func TestNotchLyricsStateAndGeometry(t *testing.T) {
 	}
 }
 
-// Shared elements stay readable and clear of the camera while the player
-// opens, reverses before arriving, opens again and returns to its first layout.
+// The cover, lyrics and spectrum stay clear of one another and the camera
+// while opening, reversing before arrival and returning to the first layout.
 func TestNotchSharedElementsTransition(t *testing.T) {
 	for _, real := range []bool{true, false} {
 		name := "built-in"
@@ -345,14 +345,14 @@ func TestNotchSharedElementsTransition(t *testing.T) {
 				bump(a.settingsRev)
 				settled(tt)
 			}
-			initial := notchSharedFrame(t, tt, n, notchCurrentSample, notchNextSample, 1)
-			var previous [3]ui.Rect
+			initial := notchSharedMeterFrame(t, tt, n, notchCurrentSample, notchNextSample, 1)
+			var previous [4]ui.Rect
 			step := func(count int) {
 				t.Helper()
 				for range count {
 					// Advance includes a 16 ms frame, so each sample is 25 ms apart.
 					tt.Advance(9 * time.Millisecond)
-					previous = notchSharedFrame(t, tt, n, notchCurrentSample, notchNextSample, 1)
+					previous = notchSharedMeterFrame(t, tt, n, notchCurrentSample, notchNextSample, 1)
 				}
 			}
 			n.open = true
@@ -368,7 +368,13 @@ func TestNotchSharedElementsTransition(t *testing.T) {
 			n.bump()
 			step(16)
 			settled(tt)
-			expanded := notchSharedFrame(t, tt, n, notchCurrentSample, notchNextSample, 1)
+			expanded := notchSharedMeterFrame(t, tt, n, notchCurrentSample, notchNextSample, 1)
+			for _, sample := range []ui.Rect{middle[3], reversed[3]} {
+				if sample.W <= min(initial[3].W, expanded[3].W) || sample.W >= max(initial[3].W, expanded[3].W) ||
+					sample.H <= min(initial[3].H, expanded[3].H) || sample.H >= max(initial[3].H, expanded[3].H) {
+					t.Fatalf("spectrum geometry jumped during travel or reversal: compact %+v, sample %+v, expanded %+v", initial[3], sample, expanded[3])
+				}
+			}
 			for i := range middle {
 				for _, sample := range []ui.Rect{middle[i], reversed[i]} {
 					if notchCentersDelta(initial[i], sample) < 0.5 || notchCentersDelta(expanded[i], sample) < 0.5 {
@@ -387,7 +393,7 @@ func TestNotchSharedElementsTransition(t *testing.T) {
 			n.bump()
 			step(24)
 			settled(tt)
-			closed := notchSharedFrame(t, tt, n, notchCurrentSample, notchNextSample, 1)
+			closed := notchSharedMeterFrame(t, tt, n, notchCurrentSample, notchNextSample, 1)
 			for i := range closed {
 				if notchBoundsDelta(initial[i], closed[i]) > 0.5 {
 					t.Fatalf("shared element %d did not return: %+v -> %+v", i, initial[i], closed[i])
@@ -398,11 +404,11 @@ func TestNotchSharedElementsTransition(t *testing.T) {
 			n.open = true
 			n.bump()
 			tt.Frame()
-			notchSharedFrame(t, tt, n, notchCurrentSample, notchNextSample, 1)
+			notchSharedMeterFrame(t, tt, n, notchCurrentSample, notchNextSample, 1)
 			n.open = false
 			n.bump()
 			tt.Frame()
-			notchSharedFrame(t, tt, n, notchCurrentSample, notchNextSample, 1)
+			notchSharedMeterFrame(t, tt, n, notchCurrentSample, notchNextSample, 1)
 			tt.SetPreferences(ui.Preferences{})
 
 			// A song change during travel replaces both lines without retaining
@@ -421,7 +427,7 @@ func TestNotchSharedElementsTransition(t *testing.T) {
 			a.pl.Hold(12 * time.Second)
 			for range 4 {
 				tt.Advance(9 * time.Millisecond)
-				notchSharedFrame(t, tt, n, "新歌把月色留在窗前", "下一站还有温柔灯火", 1)
+				notchSharedMeterFrame(t, tt, n, "新歌把月色留在窗前", "下一站还有温柔灯火", 1)
 				notchLyricVisible(t, tt, notchCurrentSample, false)
 				notchLyricVisible(t, tt, notchNextSample, false)
 			}
@@ -436,10 +442,10 @@ func TestNotchSharedElementsTransition(t *testing.T) {
 			n.bump()
 			for range 8 {
 				tt.Advance(9 * time.Millisecond)
-				notchSharedFrame(t, tt, n, "新歌把月色留在窗前", "下一站还有温柔灯火", -1)
+				notchSharedMeterFrame(t, tt, n, "新歌把月色留在窗前", "下一站还有温柔灯火", -1)
 			}
 			settled(tt)
-			notchSharedFrame(t, tt, n, "新歌把月色留在窗前", "下一站还有温柔灯火", 1)
+			notchSharedMeterFrame(t, tt, n, "新歌把月色留在窗前", "下一站还有温柔灯火", 1)
 			a.pl.SetLyrics(nil)
 			n.open = false
 			n.bump()
@@ -454,12 +460,111 @@ func TestNotchSharedElementsTransition(t *testing.T) {
 			n.bump()
 			for range 8 {
 				tt.Advance(9 * time.Millisecond)
-				notchSharedFrame(t, tt, n, "", "", -1)
+				notchSharedMeterFrame(t, tt, n, "", "", -1)
 			}
 			settled(tt)
-			notchSharedFrame(t, tt, n, "", "", 1)
+			notchSharedMeterFrame(t, tt, n, "", "", 1)
 		})
 	}
+}
+
+// With activity off, the expanded spectrum fades at its destination instead
+// of travelling from an invisible compact meter, even at spring boundaries.
+func TestNotchSpectrumActivityOffFade(t *testing.T) {
+	for _, inline := range []bool{false, true} {
+		m := notchMotion{
+			width: notchOpenW, height: 270, housing: 38,
+			compactWidth: 220, lyrics: true, compactLyrics: true, inline: inline,
+		}
+		if inline {
+			m.housing, m.compactWidth = 30, 200
+		}
+		line := notchLyricFrame{current: notchLyricLine{text: notchCurrentSample}, next: notchLyricLine{text: notchNextSample}}
+		m.progress = 1
+		destination := m.levels(m.lyricLayout(line))
+		if destination.opacity <= 0 {
+			t.Fatalf("expanded spectrum disappeared with activity off, inline=%v", inline)
+		}
+		for _, progress := range []float32{0, 0.001, 0.02, 0.25, 0.5, 0.75, 0.98, 0.999, 1, 0.75, 0.25, 0} {
+			m.progress = progress
+			layout := m.lyricLayout(line)
+			meter := m.levels(layout)
+			if notchBoundsDelta(meter.bounds, destination.bounds) > 0.001 || meter.morph != destination.morph {
+				t.Fatalf("activity-off spectrum moved at progress %v, inline=%v: %+v -> %+v", progress, inline, destination, meter)
+			}
+			if progress == 0 && meter.opacity != 0 {
+				t.Fatalf("activity-off spectrum remained in compact layout, inline=%v: %+v", inline, meter)
+			}
+			if meter.opacity > 0 && notchBoundsOverlap(meter.bounds, layout.bounds) {
+				t.Fatalf("activity-off spectrum overlaps lyrics at progress %v, inline=%v: %+v, %+v", progress, inline, meter.bounds, layout.bounds)
+			}
+		}
+	}
+}
+
+// notchSharedMeterFrame uses production spectrum geometry with the real spring
+// and checks it against committed cover and lyric bounds. The decorative meter
+// deliberately has no accessibility label or test-only production handle.
+func notchSharedMeterFrame(t *testing.T, tt *ui.Tester, n *notch, current, next string, cover int) [4]ui.Rect {
+	t.Helper()
+	shared := notchSharedFrame(t, tt, n, current, next, cover)
+	bounds := [4]ui.Rect{shared[0], shared[1], shared[2]}
+	s := &n.a.settings
+	compact := s.Notch && (n.real || s.NotchVirtual)
+	m := notchMotion{
+		progress: notchProgress(n.openness.Peek()), width: n.width.Peek(), height: n.height.Peek(), housing: n.h0,
+		compactWidth: notchCompactWidth(n.w0, n.h0, compact && s.NotchActivity),
+		activity:     compact && s.NotchActivity, lyrics: s.Notch && s.NotchLyrics && !n.hello,
+		compactLyrics: compact && s.NotchLyrics && !n.hello, inline: !n.real && !n.belowMenu,
+	}
+	meter := m.levels(m.lyricLayout(n.lyricFrame.Peek()))
+	if m.activity {
+		switch m.progress {
+		case 0:
+			if meter.morph != 0 {
+				t.Fatalf("compact spectrum did not return to four bars: %+v", meter)
+			}
+		case 1:
+			if meter.morph != 1 {
+				t.Fatalf("expanded spectrum did not reach five bars: %+v", meter)
+			}
+		default:
+			if meter.morph <= 0 || meter.morph >= 1 {
+				t.Fatalf("spectrum bar geometry jumped to an endpoint during travel: %+v", meter)
+			}
+		}
+	}
+	if meter.opacity <= 0 {
+		if m.activity {
+			t.Fatalf("shared spectrum disappeared during travel at progress %v", m.progress)
+		}
+		return bounds
+	}
+	r := meter.bounds
+	r.X += n.winW / 2
+	bounds[3] = r
+	panel := ui.Rect{X: (n.winW - m.width) / 2, W: m.width, H: m.height}
+	camera := ui.Rect{X: (n.winW - n.w0) / 2, W: n.w0, H: n.h0}
+	if r.X < panel.X-1 || r.X+r.W > panel.X+panel.W+1 || r.Y < -1 || r.Y+r.H > panel.H+1 {
+		t.Fatalf("shared spectrum extends outside the body: %+v, body %+v", r, panel)
+	}
+	if n.real && notchBoundsOverlap(r, camera) {
+		t.Fatalf("shared spectrum overlaps the camera: %+v, camera %+v", r, camera)
+	}
+	for _, other := range shared {
+		if other.W > 0 && other.H > 0 && notchBoundsOverlap(r, other) {
+			t.Fatalf("shared spectrum overlaps cover or lyrics: %+v, shared %+v", r, other)
+		}
+	}
+	for _, node := range tt.AccessAll() {
+		if node.Role != ui.RoleButton || node.Name == T("Open Now Playing") || node.Offscreen || node.Bounds.W <= 0 || node.Bounds.H <= 0 {
+			continue
+		}
+		if notchBoundsOverlap(r, node.Bounds) {
+			t.Fatalf("shared spectrum overlaps visible button %q: %+v, button %+v", node.Name, r, node.Bounds)
+		}
+	}
+	return bounds
 }
 
 // notchSharedFrame reads committed geometry, not a second model of the
@@ -753,6 +858,8 @@ func TestNotchLyricsFrames(t *testing.T) {
 
 // The loop uses the real view and its clock at native size. MM_NOTCH_COVER
 // names a repository image supplied by the disposable preview command.
+// Only this opt-in recorder supplies representative levels to the existing
+// bar state: the held player fixture has no decoded audio spectrum.
 func notchMotionFrames(t *testing.T, dir string) {
 	t.Helper()
 	data, err := os.ReadFile(os.Getenv("MM_NOTCH_COVER"))
@@ -771,9 +878,15 @@ func notchMotionFrames(t *testing.T, dir string) {
 	frame := 0
 	record := func(count int) {
 		for range count {
+			// The phase is the frame number, never the Tester's wall-clock
+			// origin. The production draw path still smooths and paints bars.
+			for band := range n.bars.h {
+				phase := 2*math.Pi*float64(frame)/24 + float64(band)*0.18
+				n.bars.h[band] = float32(0.58 + 0.26*math.Sin(phase) + 0.12*math.Sin(phase*0.5+1))
+			}
+			tt.Advance(9 * time.Millisecond) // 25 ms including its frame
 			saveFrame(t, loopDir, fmt.Sprintf("frame-%03d.png", frame), tt.Image())
 			frame++
-			tt.Advance(9 * time.Millisecond)
 		}
 	}
 	record(8)

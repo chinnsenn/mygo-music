@@ -85,7 +85,7 @@ func TestNowPlayingFrameBudget(t *testing.T) {
 }
 
 // A held lyric, an instrumental gap and cleared lyrics do not poll for frames.
-// Seeking and geometry changes may request a frame, but must settle again.
+// The shared spectrum must also settle when activity is turned off mid-cycle.
 func TestNotchLyricsIdleFrameBudget(t *testing.T) {
 	a, n, tt := notchLyricsFixture()
 	a.settings.NotchVirtual = true
@@ -96,15 +96,19 @@ func TestNotchLyricsIdleFrameBudget(t *testing.T) {
 		} else {
 			n.setGeometry(200, 30, false)
 		}
-		for _, pos := range []time.Duration{12 * time.Second, 35 * time.Second} {
-			a.pl.Seek(pos)
-			for _, open := range []bool{true, false} {
-				n.open = open
-				n.bump()
-				settled(tt)
-				tt.Advance(time.Second)
-				if tt.FrameRequested() {
-					t.Fatalf("held notch real=%v open=%v at %v asks for frames", real, open, pos)
+		for _, activity := range []bool{true, false} {
+			a.settings.NotchActivity = activity
+			bump(a.settingsRev)
+			for _, pos := range []time.Duration{12 * time.Second, 35 * time.Second} {
+				a.pl.Seek(pos)
+				for _, open := range []bool{true, false} {
+					n.open = open
+					n.bump()
+					settled(tt)
+					tt.Advance(time.Second)
+					if tt.FrameRequested() {
+						t.Fatalf("held notch real=%v open=%v activity=%v at %v asks for frames", real, open, activity, pos)
+					}
 				}
 			}
 		}
