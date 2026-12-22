@@ -365,7 +365,7 @@ var zhCN = map[string]string{
 	"Show All":                      "全部显示",
 	"Show Folder":                   "显示文件夹",
 	"Show Scrolling Lyrics":         "显示滚动歌词",
-	"Shows the current line below the camera housing. On a display without a notch, the collapsed player also previews the next line. The expanded player shows both lines on any display.": "收起时在摄像头刘海下方显示当前句，无刘海的屏幕还会预览下一句。展开后，所有屏幕都会显示当前句和下一句。",
+	"Show the current and next lines in the collapsed and expanded player.": "收起和展开时都显示当前句和下一句。",
 	"Show the Notch Player": "显示刘海播放器",
 	"Shown in the menu bar, it opens the window again after you close it": "显示在菜单栏时，关闭窗口后可从菜单栏图标打开",
 	"Shuffle":                   "随机播放",

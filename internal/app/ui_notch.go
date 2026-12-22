@@ -343,12 +343,10 @@ func (n *notch) target() (w, h float32) {
 		// Wings just wide enough for the cover and the levels.
 		w += 2*max(0, n.h0-12) + 20
 	}
-	switch {
-	case lyric && (n.real || n.belowMenu):
+	if lyric && (n.real || n.belowMenu) {
 		h += notchCompactLyricH
-	case lyric && !n.real && lyrics.next.text != "":
-		h += notchCompactPreviewH
 	}
+	h += lyrics.previewHeight()
 	return w, h
 }
 

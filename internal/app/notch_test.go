@@ -123,7 +123,7 @@ const (
 
 func notchLyricsFixture() (*app, *notch, *ui.Tester) {
 	a := newTestApp()
-	a.settings.Notch, a.settings.NotchLyrics = true, true
+	a.settings.Notch, a.settings.NotchLyrics, a.settings.NotchActivity = true, true, true
 	n := &notch{a: a, w0: 220, h0: 38, real: true, winW: notchWindowW, winH: notchWindowH}
 	a.notch = n
 	tr := song("notch-lyrics", "星光与海风", "清风乐队")
@@ -165,20 +165,46 @@ func notchLyricBounds(t *testing.T, tt *ui.Tester, text string) ui.Rect {
 	return node.Bounds
 }
 
+func notchLyricPairBelowHousing(t *testing.T, tt *ui.Tester, currentText, nextText string, housingH float32) {
+	t.Helper()
+	current := notchLyricBounds(t, tt, currentText)
+	next := notchLyricBounds(t, tt, nextText)
+	if current.Y < housingH+notchCompactLyricGap || next.Y < housingH+notchCompactLyricGap {
+		t.Fatalf("lyrics overlap the housing: current %+v, next %+v", current, next)
+	}
+	if next.Y < current.Y+current.H {
+		t.Fatalf("preview overlaps the current line: current %+v, next %+v", current, next)
+	}
+	panelH := housingH + notchCompactLyricH + notchCompactPreviewH
+	if current.Y+current.H > panelH || next.Y+next.H > panelH {
+		t.Fatalf("lyrics extend below the panel: current %+v, next %+v", current, next)
+	}
+}
+
 // Lyrics follow seeks and same-count replacement without reopening the player.
 // Geometry changes model display switches without touching system settings.
 func TestNotchLyricsStateAndGeometry(t *testing.T) {
 	a, n, tt := notchLyricsFixture()
-	if bounds := notchLyricBounds(t, tt, notchCurrentSample); bounds.Y < 38+notchCompactLyricGap {
-		t.Fatalf("physical lyric overlaps the camera band: %+v", bounds)
-	}
-	notchLyricVisible(t, tt, notchNextSample, false)
-	if _, h := n.target(); h != 38+notchCompactLyricH {
-		t.Fatalf("real compact height %v", h)
+	notchLyricPairBelowHousing(t, tt, notchCurrentSample, notchNextSample, 38)
+	compactH := float32(38 + notchCompactLyricH + notchCompactPreviewH)
+	if w, h := n.target(); w <= n.w0 || h != compactH {
+		t.Fatalf("real compact size %v x %v", w, h)
 	}
 
-	n.open = true
-	n.bump()
+	// The lower edge of the preview belongs to the hover target too.
+	pt := mygo.Point{X: int(n.screenX + n.winW/2), Y: int(n.screenY + compactH - 1)}
+	now := time.Unix(1, 0)
+	n.pollAt(pt, now)
+	if n.lastInside.IsZero() || n.passing || n.open {
+		t.Fatal("the compact preview passed clicks through or opened before the dwell")
+	}
+	for elapsed := 50 * time.Millisecond; !n.open && elapsed <= time.Second; elapsed += 50 * time.Millisecond {
+		n.pollAt(pt, now.Add(elapsed))
+	}
+	if !n.open {
+		t.Fatal("resting at the lower preview edge did not open the notch")
+	}
+
 	settled(tt)
 	notchLyricVisible(t, tt, notchCurrentSample, true)
 	notchLyricVisible(t, tt, notchNextSample, true)
@@ -190,9 +216,15 @@ func TestNotchLyricsStateAndGeometry(t *testing.T) {
 	notchLyricVisible(t, tt, notchCurrentSample, false)
 	notchLyricVisible(t, tt, notchNextSample, true)
 	notchLyricVisible(t, tt, notchLaterSample, true)
+	a.pl.Seek(42 * time.Second)
+	settled(tt)
+	notchLyricVisible(t, tt, notchNextSample, false)
+	notchLyricVisible(t, tt, notchLaterSample, true)
 	a.pl.Seek(12 * time.Second)
 	settled(tt)
 	notchLyricVisible(t, tt, notchCurrentSample, true)
+	notchLyricVisible(t, tt, notchNextSample, true)
+	notchLyricVisible(t, tt, notchLaterSample, false)
 
 	lines, _ := a.pl.Lyrics()
 	replacement := append([]lyrics.Line(nil), lines...)
@@ -220,10 +252,25 @@ func TestNotchLyricsStateAndGeometry(t *testing.T) {
 	a.settings.NotchActivity = false
 	bump(a.settingsRev)
 	settled(tt)
-	if w, h := n.target(); w != 220 || h != 38+notchCompactLyricH {
+	if w, h := n.target(); w != 220 || h != compactH {
 		t.Fatalf("lyrics without activity: %v x %v", w, h)
 	}
-	notchLyricVisible(t, tt, replacement[2].Text, true)
+	notchLyricPairBelowHousing(t, tt, replacement[2].Text, notchNextSample, 38)
+	a.pl.Seek(42 * time.Second)
+	settled(tt)
+	notchLyricVisible(t, tt, replacement[2].Text, false)
+	notchLyricVisible(t, tt, notchNextSample, false)
+	last := notchLyricBounds(t, tt, notchLaterSample)
+	if last.Y < 38+notchCompactLyricGap || last.Y+last.H > 38+notchCompactLyricH {
+		t.Fatalf("last physical lyric is outside the panel below the housing: %+v", last)
+	}
+	if _, h := n.target(); h != 38+notchCompactLyricH {
+		t.Fatalf("last physical lyric reserves preview: %v", h)
+	}
+	a.pl.Seek(12 * time.Second)
+	settled(tt)
+	notchLyricVisible(t, tt, notchLaterSample, false)
+	notchLyricVisible(t, tt, notchNextSample, true)
 
 	// External primary, clamshell, scaled menu bar and built-in primary again.
 	for _, g := range []struct {
@@ -234,16 +281,13 @@ func TestNotchLyricsStateAndGeometry(t *testing.T) {
 		a.settings.NotchVirtual = true
 		bump(a.settingsRev)
 		settled(tt)
-		current := notchLyricBounds(t, tt, replacement[2].Text)
-		wantH := g.h + notchCompactLyricH
+		wantH := g.h + notchCompactLyricH + notchCompactPreviewH
 		if g.real {
-			if current.Y < g.h+notchCompactLyricGap {
-				t.Fatalf("display %+v: current line overlaps the housing: %+v", g, current)
-			}
-			notchLyricVisible(t, tt, notchNextSample, false)
+			notchLyricPairBelowHousing(t, tt, replacement[2].Text, notchNextSample, g.h)
 		} else {
-			wantH = g.h + notchCompactPreviewH
+			current := notchLyricBounds(t, tt, replacement[2].Text)
 			next := notchLyricBounds(t, tt, notchNextSample)
+			wantH = g.h + notchCompactPreviewH
 			if current.Y+current.H > g.h || next.Y < g.h || next.Y+next.H > wantH {
 				t.Fatalf("display %+v: current %+v, next %+v", g, current, next)
 			}
@@ -259,11 +303,13 @@ func TestNotchLyricsStateAndGeometry(t *testing.T) {
 				t.Fatalf("hidden external size %v x %v", w, h)
 			}
 			notchLyricVisible(t, tt, replacement[2].Text, false)
+			notchLyricVisible(t, tt, notchNextSample, false)
 		}
 	}
 	a.pl.SetLyrics(nil)
 	settled(tt)
 	notchLyricVisible(t, tt, replacement[2].Text, false)
+	notchLyricVisible(t, tt, notchNextSample, false)
 	if _, h := n.target(); h != n.h0 {
 		t.Fatalf("cleared compact height %v", h)
 	}
@@ -276,12 +322,15 @@ func TestNotchIncompleteDisplayGeometry(t *testing.T) {
 	bump(a.settingsRev)
 	n.applyDisplayGeometry(notchDisplayGeometry{id: 1, menuH: 38, builtin: true})
 	settled(tt)
-	if bounds := notchLyricBounds(t, tt, notchCurrentSample); bounds.Y < 38+notchCompactLyricGap {
-		t.Fatalf("ambiguous built-in layout overlaps the menu band: %+v", bounds)
+	notchLyricPairBelowHousing(t, tt, notchCurrentSample, notchNextSample, 38)
+	compactH := float32(38 + notchCompactLyricH + notchCompactPreviewH)
+	if _, h := n.target(); h != compactH {
+		t.Fatalf("ambiguous built-in compact height %v", h)
 	}
-	notchLyricVisible(t, tt, notchNextSample, false)
 	a.pl.SetLyrics(nil)
 	settled(tt)
+	notchLyricVisible(t, tt, notchCurrentSample, false)
+	notchLyricVisible(t, tt, notchNextSample, false)
 	if _, h := n.target(); h != 38 {
 		t.Fatalf("empty ambiguous layout grew below the menu band: %v", h)
 	}
@@ -395,6 +444,9 @@ func TestNotchLyricsFrames(t *testing.T) {
 	a.settings.NotchActivity = false
 	bump(a.settingsRev)
 	capture("activity-off")
+	a.pl.Seek(42 * time.Second)
+	capture("real-last-line")
+	a.pl.Seek(12 * time.Second)
 	a.settings.NotchActivity = true
 	a.settings.NotchVirtual = true
 	bump(a.settingsRev)
