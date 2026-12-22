@@ -124,7 +124,7 @@ const (
 func notchLyricsFixture() (*app, *notch, *ui.Tester) {
 	a := newTestApp()
 	a.settings.Notch, a.settings.NotchLyrics = true, true
-	n := &notch{a: a, w0: 185, h0: 32, real: true, winW: notchWindowW, winH: notchWindowH}
+	n := &notch{a: a, w0: 220, h0: 38, real: true, winW: notchWindowW, winH: notchWindowH}
 	a.notch = n
 	tr := song("notch-lyrics", "星光与海风", "清风乐队")
 	tr.Album = framesTracks(a)[0].Album
@@ -156,13 +156,24 @@ func notchLyricVisible(t *testing.T, tt *ui.Tester, text string, want bool) {
 	}
 }
 
+func notchLyricBounds(t *testing.T, tt *ui.Tester, text string) ui.Rect {
+	t.Helper()
+	node, ok := tt.AccessByRole(ui.RoleText, text)
+	if !ok || node.Bounds.W <= 0 || node.Bounds.H <= 0 {
+		t.Fatalf("lyric %q has no visible bounds: %+v", text, node.Bounds)
+	}
+	return node.Bounds
+}
+
 // Lyrics follow seeks and same-count replacement without reopening the player.
 // Geometry changes model display switches without touching system settings.
 func TestNotchLyricsStateAndGeometry(t *testing.T) {
 	a, n, tt := notchLyricsFixture()
-	notchLyricVisible(t, tt, notchCurrentSample, true)
+	if bounds := notchLyricBounds(t, tt, notchCurrentSample); bounds.Y < 38+notchCompactLyricGap {
+		t.Fatalf("physical lyric overlaps the camera band: %+v", bounds)
+	}
 	notchLyricVisible(t, tt, notchNextSample, false)
-	if _, h := n.target(); h != 32+notchCompactLyricH {
+	if _, h := n.target(); h != 38+notchCompactLyricH {
 		t.Fatalf("real compact height %v", h)
 	}
 
@@ -171,7 +182,7 @@ func TestNotchLyricsStateAndGeometry(t *testing.T) {
 	settled(tt)
 	notchLyricVisible(t, tt, notchCurrentSample, true)
 	notchLyricVisible(t, tt, notchNextSample, true)
-	if w, h := n.target(); w != notchOpenW || h != 32+178+notchExpandedLyricH {
+	if w, h := n.target(); w != notchOpenW || h != 38+178+notchExpandedLyricH {
 		t.Fatalf("expanded size %v x %v", w, h)
 	}
 	a.pl.Seek(22 * time.Second)
@@ -209,7 +220,7 @@ func TestNotchLyricsStateAndGeometry(t *testing.T) {
 	a.settings.NotchActivity = false
 	bump(a.settingsRev)
 	settled(tt)
-	if w, h := n.target(); w != 185 || h != 32+notchCompactLyricH {
+	if w, h := n.target(); w != 220 || h != 38+notchCompactLyricH {
 		t.Fatalf("lyrics without activity: %v x %v", w, h)
 	}
 	notchLyricVisible(t, tt, replacement[2].Text, true)
@@ -218,19 +229,28 @@ func TestNotchLyricsStateAndGeometry(t *testing.T) {
 	for _, g := range []struct {
 		w, h float32
 		real bool
-	}{{200, 24, false}, {200, 32, false}, {185, 38, true}, {185, 32, true}} {
+	}{{200, 24, false}, {200, 30, false}, {220, 38, true}, {185, 32, true}} {
 		n.setGeometry(g.w, g.h, g.real)
 		a.settings.NotchVirtual = true
 		bump(a.settingsRev)
 		settled(tt)
-		wantH := g.h
+		current := notchLyricBounds(t, tt, replacement[2].Text)
+		wantH := g.h + notchCompactLyricH
 		if g.real {
-			wantH += notchCompactLyricH
+			if current.Y < g.h+notchCompactLyricGap {
+				t.Fatalf("display %+v: current line overlaps the housing: %+v", g, current)
+			}
+			notchLyricVisible(t, tt, notchNextSample, false)
+		} else {
+			wantH = g.h + notchCompactPreviewH
+			next := notchLyricBounds(t, tt, notchNextSample)
+			if current.Y+current.H > g.h || next.Y < g.h || next.Y+next.H > wantH {
+				t.Fatalf("display %+v: current %+v, next %+v", g, current, next)
+			}
 		}
 		if _, h := n.target(); h != wantH {
 			t.Fatalf("display %+v: height %v, want %v", g, h, wantH)
 		}
-		notchLyricVisible(t, tt, replacement[2].Text, true)
 		if !g.real {
 			a.settings.NotchVirtual = false
 			bump(a.settingsRev)
@@ -246,6 +266,66 @@ func TestNotchLyricsStateAndGeometry(t *testing.T) {
 	notchLyricVisible(t, tt, replacement[2].Text, false)
 	if _, h := n.target(); h != n.h0 {
 		t.Fatalf("cleared compact height %v", h)
+	}
+}
+
+// An incomplete built-in snapshot keeps lyrics below the housing across a primary display switch.
+func TestNotchIncompleteDisplayGeometry(t *testing.T) {
+	a, n, tt := notchLyricsFixture()
+	a.settings.NotchVirtual = true
+	bump(a.settingsRev)
+	n.applyDisplayGeometry(notchDisplayGeometry{id: 1, menuH: 38, builtin: true})
+	settled(tt)
+	if bounds := notchLyricBounds(t, tt, notchCurrentSample); bounds.Y < 38+notchCompactLyricGap {
+		t.Fatalf("ambiguous built-in layout overlaps the menu band: %+v", bounds)
+	}
+	notchLyricVisible(t, tt, notchNextSample, false)
+	a.pl.SetLyrics(nil)
+	settled(tt)
+	if _, h := n.target(); h != 38 {
+		t.Fatalf("empty ambiguous layout grew below the menu band: %v", h)
+	}
+
+	n.applyDisplayGeometry(notchDisplayGeometry{id: 1, housingW: 220, housingH: 38, builtin: true})
+	n.applyDisplayGeometry(notchDisplayGeometry{id: 2, menuH: 30, clear: true})
+	if n.real || n.belowMenu || n.h0 != 30 {
+		t.Fatal("physical measurements carried onto the external display")
+	}
+	n.applyDisplayGeometry(notchDisplayGeometry{id: 1, menuH: 30, builtin: true, clear: true})
+	if !n.real || n.h0 < 38 {
+		t.Fatal("the known housing was lost when AppKit reported empty geometry")
+	}
+	n.applyDisplayGeometry(notchDisplayGeometry{id: 3, menuH: 30, builtin: true, clear: true})
+	a.settings.NotchVirtual = false
+	bump(a.settingsRev)
+	settled(tt)
+	if w, h := n.target(); w != 0 || h != 0 {
+		t.Fatalf("notchless built-in ignored the virtual setting: %v x %v", w, h)
+	}
+}
+
+// The preview disappears on the last line, and the title takes the same slot when lyrics clear.
+func TestNotchExternalLyricPreviewRetraction(t *testing.T) {
+	a, n, tt := notchLyricsFixture()
+	n.setGeometry(200, 30, false)
+	a.settings.NotchVirtual = true
+	bump(a.settingsRev)
+	settled(tt)
+	notchLyricBounds(t, tt, notchNextSample)
+	a.pl.Seek(42 * time.Second)
+	settled(tt)
+	notchLyricVisible(t, tt, notchNextSample, false)
+	if bounds := notchLyricBounds(t, tt, notchLaterSample); bounds.Y+bounds.H > 30 {
+		t.Fatalf("last lyric is outside the menu bar: %+v", bounds)
+	}
+	if _, h := n.target(); h != 30 {
+		t.Fatalf("last lyric reserves preview: %v", h)
+	}
+	a.pl.SetLyrics(nil)
+	settled(tt)
+	notchLyricVisible(t, tt, notchLaterSample, false)
+	if bounds := notchLyricBounds(t, tt, a.pl.Current().Name); bounds.Y+bounds.H > 30 {
+		t.Fatalf("track title is outside the menu bar: %+v", bounds)
 	}
 }
 
@@ -318,21 +398,27 @@ func TestNotchLyricsFrames(t *testing.T) {
 	a.settings.NotchActivity = true
 	a.settings.NotchVirtual = true
 	bump(a.settingsRev)
-	for _, h := range []float32{24, 32} {
+	for _, h := range []float32{24, 30} {
 		n.setGeometry(200, h, false)
 		capture(fmt.Sprintf("external-%d", int(h)))
 	}
+	a.settings.NotchActivity = false
+	bump(a.settingsRev)
+	capture("external-activity-off")
+	a.pl.Seek(42 * time.Second)
+	capture("external-last-line")
+	a.pl.Seek(12 * time.Second)
 	a.settings.NotchVirtual = false
 	bump(a.settingsRev)
 	capture("external-hidden")
-	n.setGeometry(185, 32, true)
+	n.setGeometry(220, 38, true)
 	a.pl.Seek(35 * time.Second)
 	capture("instrumental")
 	a.pl.SetLyrics(nil)
 	capture("no-lyrics")
 	idle := newTestApp()
 	idle.settings.Notch, idle.settings.NotchLyrics = true, true
-	idleNotch := &notch{a: idle, w0: 185, h0: 32, real: true, winW: notchWindowW, winH: notchWindowH, open: true}
+	idleNotch := &notch{a: idle, w0: 220, h0: 38, real: true, winW: notchWindowW, winH: notchWindowH, open: true}
 	idle.notch = idleNotch
 	idleView := ui.NewTester(idleNotch.view, idleNotch.winW, idleNotch.winH)
 	settled(idleView)

@@ -12,33 +12,75 @@ type nsRect struct {
 }
 type nsEdgeInsets struct{ Top, Left, Bottom, Right float64 }
 
-// notchSize returns the size of the camera housing of the display with the
-// menu bar in points, or false if it has none.
-func notchSize() (w, h float64, ok bool) {
-	s := menuBarScreen()
-	if s == 0 || !objc.Send[bool](s, objc.RegisterName("respondsToSelector:"), objc.RegisterName("safeAreaInsets")) {
-		return 0, 0, false
-	}
-	insets := objc.Send[nsEdgeInsets](s, objc.RegisterName("safeAreaInsets"))
-	if insets.Top <= 0 {
-		return 0, 0, false
-	}
-	frame := objc.Send[nsRect](s, objc.RegisterName("frame"))
-	left := objc.Send[nsRect](s, objc.RegisterName("auxiliaryTopLeftArea"))
-	right := objc.Send[nsRect](s, objc.RegisterName("auxiliaryTopRightArea"))
-	w = frame.Size.W - left.Size.W - right.Size.W
-	return w, insets.Top, w > 0 && left.Size.W > 0 && right.Size.W > 0
-}
-
-// menuBarHeight returns the height of the menu bar of the display with it.
-func menuBarHeight() float64 {
+// notchScreen takes the measurements and native anchor from the same screen.
+func notchScreen() notchDisplayGeometry {
 	s := menuBarScreen()
 	if s == 0 {
-		return 0
+		return notchDisplayGeometry{}
 	}
-	f := objc.Send[nsRect](s, objc.RegisterName("frame"))
-	v := objc.Send[nsRect](s, objc.RegisterName("visibleFrame"))
-	if h := f.Origin.Y + f.Size.H - (v.Origin.Y + v.Size.H); h > 0 {
+	key := objc.ID(objc.GetClass("NSString")).Send(objc.RegisterName("stringWithUTF8String:"), "NSScreenNumber")
+	number := s.Send(objc.RegisterName("deviceDescription")).Send(objc.RegisterName("objectForKey:"), key)
+	frame := objc.Send[nsRect](s, objc.RegisterName("frame"))
+	if frame.Size.W <= 0 || frame.Size.H <= 0 {
+		return notchDisplayGeometry{}
+	}
+	g := notchDisplayGeometry{
+		id:         int64(objc.Send[uint32](number, objc.RegisterName("unsignedIntValue"))),
+		centerX:    frame.Origin.X + frame.Size.W/2,
+		topY:       frame.Origin.Y + frame.Size.H,
+		screenY:    float32(-frame.Origin.Y),
+		positioned: true,
+	}
+	responds := objc.RegisterName("respondsToSelector:")
+	safeSel := objc.RegisterName("safeAreaInsets")
+	leftSel := objc.RegisterName("auxiliaryTopLeftArea")
+	rightSel := objc.RegisterName("auxiliaryTopRightArea")
+	safeOK := objc.Send[bool](s, responds, safeSel)
+	leftOK := objc.Send[bool](s, responds, leftSel)
+	rightOK := objc.Send[bool](s, responds, rightSel)
+	var safeTop float64
+	var left, right nsRect
+	if safeOK {
+		safeTop = objc.Send[nsEdgeInsets](s, safeSel).Top
+	}
+	if leftOK {
+		left = objc.Send[nsRect](s, leftSel)
+	}
+	if rightOK {
+		right = objc.Send[nsRect](s, rightSel)
+	}
+	g.housingW, g.housingH, _ = physicalNotchSize(frame, left, right, safeTop)
+	g.clear = safeOK && leftOK && rightOK && safeTop == 0 && left.Size == (nsSize{}) && right.Size == (nsSize{})
+	if g.housingH == 0 {
+		g.menuH = menuBarHeight(s, g.topY)
+	}
+	return g
+}
+
+// physicalNotchSize takes obstruction evidence from the inset and the wings
+// independently. A centered outline must reach past both inner wing edges.
+func physicalNotchSize(frame, left, right nsRect, safeTop float64) (w, h float64, ok bool) {
+	if safeTop > 0 {
+		h = safeTop
+	}
+	center := frame.Origin.X + frame.Size.W/2
+	top := frame.Origin.Y + frame.Size.H
+	leftEnd := left.Origin.X + left.Size.W
+	if left.Size.W > 0 && left.Size.H > 0 && left.Origin.X >= frame.Origin.X &&
+		leftEnd < center && left.Origin.Y >= frame.Origin.Y && left.Origin.Y+left.Size.H == top {
+		w, h = 2*(center-leftEnd), max(h, left.Size.H)
+	}
+	if right.Size.W > 0 && right.Size.H > 0 && right.Origin.X > center &&
+		right.Origin.X+right.Size.W <= frame.Origin.X+frame.Size.W &&
+		right.Origin.Y >= frame.Origin.Y && right.Origin.Y+right.Size.H == top {
+		w, h = max(w, 2*(right.Origin.X-center)), max(h, right.Size.H)
+	}
+	return w, h, h > 0
+}
+
+func menuBarHeight(screen objc.ID, screenTop float64) float64 {
+	v := objc.Send[nsRect](screen, objc.RegisterName("visibleFrame"))
+	if h := screenTop - (v.Origin.Y + v.Size.H); h > 0 {
 		return h
 	}
 	// With automatic hiding, visibleFrame can reach the screen edge.
@@ -87,16 +129,9 @@ func surfaceView(v objc.ID) objc.ID {
 	return 0
 }
 
-// pinToTop moves a window of w×h points to the top middle of the display
-// with the menu bar, over the menu bar, where AppKit would
-// not otherwise let a window go.
-func pinToTop(handle uintptr, w, h float64) {
-	screen := menuBarScreen()
-	if screen == 0 {
-		return
-	}
-	f := objc.Send[nsRect](screen, objc.RegisterName("frame"))
-	r := nsRect{nsPoint{f.Origin.X + (f.Size.W-w)/2, f.Origin.Y + f.Size.H - h}, nsSize{w, h}}
+// pinToTop uses the AppKit anchor measured with the layout geometry.
+func pinToTop(handle uintptr, centerX, topY, w, h float64) {
+	r := nsRect{nsPoint{centerX - w/2, topY - h}, nsSize{w, h}}
 	objc.ID(handle).Send(objc.RegisterName("setFrame:display:"), r, true)
 }
 

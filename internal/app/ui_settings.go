@@ -565,7 +565,7 @@ func (a *app) settingsSections(p palette) []settingsSection {
 					func() bool { a.settingsRev.Get(); return !s.Notch },
 					func(v bool) { s.NotchActivity = v; a.changed() })
 			})
-			row(T("Show Scrolling Lyrics"), T("Shows the current line when collapsed, and the current and next lines when expanded"), func() {
+			row(T("Show Scrolling Lyrics"), T("Shows the current line below the camera housing. On a display without a notch, the collapsed player also previews the next line. The expanded player shows both lines on any display."), func() {
 				settingsSwitch("lyrics", T("Show Scrolling Lyrics"),
 					func() bool { a.settingsRev.Get(); return s.NotchLyrics },
 					func() bool { a.settingsRev.Get(); return !s.Notch },

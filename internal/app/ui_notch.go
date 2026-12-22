@@ -21,12 +21,14 @@ type notch struct {
 	a   *app
 	win *mygo.Window
 
-	w0, h0     float32 // the housing's size
-	real       bool    // the display has one: else the notch hides until wanted
-	winW, winH float32
-	display    int64
-	screenX    float32 // the window's left on the screen
-	screenY    float32
+	w0, h0      float32 // the housing's size, or the virtual notch's base size
+	real        bool    // the display has a physical obstruction
+	belowMenu   bool    // use safe placement when a built-in screen's geometry is incomplete
+	winW, winH  float32
+	screenX     float32 // the window's left on the screen
+	screenY     float32
+	geometry    notchDisplayGeometry
+	lastHousing notchDisplayGeometry
 
 	open       bool // the pointer is over it: it shows the player
 	hello      bool // it shows itself, turned off, with a way to keep it
@@ -67,7 +69,6 @@ const (
 func newNotch(a *app) *notch {
 	n := &notch{a: a, rev: ui.NewSignal(0), winW: notchWindowW, winH: notchWindowH}
 	n.measure()
-	n.place()
 	n.win = mygo.NewWindow(mygo.WindowOptions{
 		Title:         Tf("%s Mini Player", mygo.App.Name()),
 		Panel:         true,
@@ -92,8 +93,8 @@ func newNotch(a *app) *notch {
 	n.win.SetIgnoreMouseEvents(true)
 	n.passing = true
 	if a.settings.Notch {
+		n.pin()
 		n.win.ShowInactive()
-		pinToTop(n.win.NativeHandle(), float64(n.winW), float64(n.winH))
 	}
 	mygo.Screen.OnDisplaysChanged(n.refreshDisplay)
 	// The pointer's moves wake the notch: it polls only while one may
@@ -123,17 +124,64 @@ func (n *notch) watch() {
 	}
 }
 
-// measure finds the housing of the display with the menu bar.
+type notchDisplayGeometry struct {
+	id                         int64
+	centerX, topY              float64 // AppKit screen coordinates, in points
+	screenY                    float32 // top in MyGo's top-left screen coordinates
+	housingW, housingH, menuH  float64
+	positioned, builtin, clear bool
+}
+
+func notchDisplaySize(g notchDisplayGeometry) (w, h float32, real, belowMenu bool) {
+	if g.housingH > 0 {
+		if g.housingW <= 0 {
+			// Leave room for the cover and levels when the wing bounds are missing.
+			g.housingW = notchIdleW
+		}
+		return float32(g.housingW), float32(g.housingH), true, false
+	}
+	if g.menuH <= 0 {
+		g.menuH = 32
+	}
+	return 200, float32(g.menuH), false, g.builtin && !g.clear
+}
+
+// measure hydrates the layout and the window's anchors together.
 func (n *notch) measure() {
-	if w, h, ok := notchSize(); ok {
-		n.setGeometry(float32(w), float32(h), true)
-		return
+	g := notchScreen()
+	if !g.positioned {
+		d := mygo.Screen.PrimaryDisplay()
+		g.id = d.ID
+		g.centerX = float64(d.Bounds.X) + float64(d.Bounds.Width)/2
+		g.screenY = float32(d.Bounds.Y)
+		g.menuH = float64(d.WorkArea.Y - d.Bounds.Y)
+		g.builtin = runtime.GOOS == "darwin"
+	} else if g.housingH == 0 && !g.clear {
+		// A disagreeing snapshot is also unsafe for inline text.
+		d := mygo.Screen.PrimaryDisplay()
+		g.builtin = d.Internal || d.ID != g.id
 	}
-	h := float32(menuBarHeight())
-	if h <= 0 {
-		h = 32
+	n.applyDisplayGeometry(g)
+}
+
+func (n *notch) applyDisplayGeometry(g notchDisplayGeometry) {
+	if g.housingH > 0 {
+		n.lastHousing = g
+	} else if g.id == n.lastHousing.id && n.lastHousing.housingH > 0 {
+		// During screen reconfiguration AppKit can briefly report no obstruction.
+		g.housingW, g.housingH = n.lastHousing.housingW, max(g.menuH, n.lastHousing.housingH)
 	}
-	n.setGeometry(200, h, false)
+	x, y := float32(g.centerX)-n.winW/2, g.screenY
+	if n.geometry.id != g.id || n.screenX != x || n.screenY != y {
+		n.enteredAt, n.lastInside = time.Time{}, time.Time{}
+	}
+	n.screenX, n.screenY, n.geometry = x, y, g
+	w, h, real, belowMenu := notchDisplaySize(g)
+	if n.belowMenu != belowMenu {
+		n.belowMenu = belowMenu
+		n.bump()
+	}
+	n.setGeometry(w, h, real)
 }
 
 func (n *notch) setGeometry(w, h float32, real bool) {
@@ -149,25 +197,23 @@ func (n *notch) housingHeight() float32 {
 }
 
 func (n *notch) refreshDisplay() {
-	id, x, y := n.display, n.screenX, n.screenY
-	n.place()
-	if n.display != id || n.screenX != x || n.screenY != y {
-		n.enteredAt, n.lastInside = time.Time{}, time.Time{}
-	}
 	n.measure()
 	if n.win.IsVisible() {
-		pinToTop(n.win.NativeHandle(), float64(n.winW), float64(n.winH))
+		n.pin()
 	}
 	n.poll()
 }
 
-// place centers the window at the top of the display with the menu bar,
-// where the pointer finds it.
-func (n *notch) place() {
-	d := mygo.Screen.PrimaryDisplay()
-	n.display = d.ID
-	n.screenX = float32(d.Bounds.X) + (float32(d.Bounds.Width)-n.winW)/2
-	n.screenY = float32(d.Bounds.Y)
+func (n *notch) pin() {
+	if g := n.geometry; g.positioned {
+		pinToTop(n.win.NativeHandle(), g.centerX, g.topY, float64(n.winW), float64(n.winH))
+	}
+}
+
+func (n *notch) show() {
+	n.measure()
+	n.pin()
+	n.win.ShowInactive()
 }
 
 // setEnabled shows the notch player, or hides it for good, as the
@@ -183,8 +229,7 @@ func (n *notch) setEnabled(on bool) {
 		return
 	}
 	if on {
-		n.win.ShowInactive()
-		pinToTop(n.win.NativeHandle(), float64(n.winW), float64(n.winH))
+		n.show()
 		n.bump()
 		n.watch()
 		n.poll()
@@ -212,8 +257,7 @@ func (n *notch) greet() {
 	if n.win == nil {
 		return // as in tests
 	}
-	n.win.ShowInactive()
-	pinToTop(n.win.NativeHandle(), float64(n.winW), float64(n.winH))
+	n.show()
 	n.watch()
 	n.poll()
 	n.byeSoon(7 * time.Second)
@@ -273,7 +317,12 @@ func (n *notch) keep() {
 func (n *notch) target() (w, h float32) {
 	tr := n.a.pl.Current()
 	s := &n.a.settings
-	lyric := tr != nil && s.Notch && s.NotchLyrics && n.lyricFrame != nil && n.lyricFrame.Peek().current.text != ""
+	var lyrics notchLyricFrame
+	lyricsEnabled := tr != nil && s.Notch && s.NotchLyrics
+	if lyricsEnabled && n.lyricFrame != nil {
+		lyrics = n.lyricFrame.Peek()
+	}
+	lyric := lyrics.current.text != ""
 	switch {
 	case n.open && tr == nil:
 		return notchIdleW, n.h0 + 72
@@ -294,8 +343,11 @@ func (n *notch) target() (w, h float32) {
 		// Wings just wide enough for the cover and the levels.
 		w += 2*max(0, n.h0-12) + 20
 	}
-	if lyric && n.real {
+	switch {
+	case lyric && (n.real || n.belowMenu):
 		h += notchCompactLyricH
+	case lyric && !n.real && lyrics.next.text != "":
+		h += notchCompactPreviewH
 	}
 	return w, h
 }
@@ -428,9 +480,9 @@ func (n *notch) view() {
 	n.watchLyrics()
 
 	type notchTarget struct {
-		w, h, w0, h0 float32
-		open, hello  bool
-		real         bool
+		w, h, w0, h0    float32
+		open, hello     bool
+		real, belowMenu bool
 	}
 	targetMemo := ui.NewMemo(func() notchTarget {
 		n.rev.Get()
@@ -440,7 +492,7 @@ func (n *notch) view() {
 			n.lyricFrame.Get()
 		}
 		tw, th := n.target()
-		return notchTarget{tw, th, n.w0, n.h0, n.open, n.hello, n.real}
+		return notchTarget{tw, th, n.w0, n.h0, n.open, n.hello, n.real, n.belowMenu}
 	})
 	initT := targetMemo.Peek()
 	springFor := func(open bool) ui.Animation {
@@ -459,7 +511,7 @@ func (n *notch) view() {
 	ui.Watch(targetMemo.Get, func(t, prev notchTarget) {
 		sp := springFor(t.open)
 		switch {
-		case t.w0 != prev.w0 || t.h0 != prev.h0 || t.real != prev.real:
+		case t.w0 != prev.w0 || t.h0 != prev.h0 || t.real != prev.real || t.belowMenu != prev.belowMenu:
 			wAnim.Jump(t.w)
 			hAnim.Jump(t.h)
 		case t.open == prev.open && t.hello == prev.hello && t.w == prev.w && t.h != prev.h:
