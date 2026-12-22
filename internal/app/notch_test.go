@@ -2,7 +2,9 @@ package app
 
 import (
 	"fmt"
+	"math"
 	"os"
+	"path/filepath"
 	"runtime"
 	"testing"
 	"time"
@@ -122,12 +124,24 @@ const (
 )
 
 func notchLyricsFixture() (*app, *notch, *ui.Tester) {
+	return notchLyricsFixtureWithCover(nil)
+}
+
+func notchLyricsFixtureWithCover(art *artwork) (*app, *notch, *ui.Tester) {
 	a := newTestApp()
 	a.settings.Notch, a.settings.NotchLyrics, a.settings.NotchActivity = true, true, true
 	n := &notch{a: a, w0: 220, h0: 38, real: true, winW: notchWindowW, winH: notchWindowH}
 	a.notch = n
 	tr := song("notch-lyrics", "星光与海风", "清风乐队")
-	tr.Album = framesTracks(a)[0].Album
+	if art == nil {
+		tr.Album = framesTracks(a)[0].Album
+	} else {
+		tr.ID = "notch-motion"
+		tr.Album.ImageURL = "cover:notch-motion"
+		for _, px := range []int{120, 240} {
+			a.art.add(sized(tr.Album.ImageURL, px), art)
+		}
+	}
 	a.pl.Cue([]music.Track{tr})
 	lines := []lyrics.Line{
 		{At: 0, End: time.Second, Text: "作词：清风"},
@@ -315,6 +329,230 @@ func TestNotchLyricsStateAndGeometry(t *testing.T) {
 	}
 }
 
+// Shared elements stay readable and clear of the camera while the player
+// opens, reverses before arriving, opens again and returns to its first layout.
+func TestNotchSharedElementsTransition(t *testing.T) {
+	for _, real := range []bool{true, false} {
+		name := "built-in"
+		if !real {
+			name = "external"
+		}
+		t.Run(name, func(t *testing.T) {
+			a, n, tt := notchLyricsFixture()
+			if !real {
+				n.setGeometry(200, 30, false)
+				a.settings.NotchVirtual = true
+				bump(a.settingsRev)
+				settled(tt)
+			}
+			initial := notchSharedFrame(t, tt, n, notchCurrentSample, notchNextSample, 1)
+			var previous [3]ui.Rect
+			step := func(count int) {
+				t.Helper()
+				for range count {
+					// Advance includes a 16 ms frame, so each sample is 25 ms apart.
+					tt.Advance(9 * time.Millisecond)
+					previous = notchSharedFrame(t, tt, n, notchCurrentSample, notchNextSample, 1)
+				}
+			}
+			n.open = true
+			n.bump()
+			step(3)
+			middle := previous
+			n.open = false
+			n.bump()
+			step(1)
+			reversed := previous
+			step(3)
+			n.open = true
+			n.bump()
+			step(16)
+			settled(tt)
+			expanded := notchSharedFrame(t, tt, n, notchCurrentSample, notchNextSample, 1)
+			for i := range middle {
+				for _, sample := range []ui.Rect{middle[i], reversed[i]} {
+					if notchCentersDelta(initial[i], sample) < 0.5 || notchCentersDelta(expanded[i], sample) < 0.5 {
+						t.Fatalf("shared element %d teleported to an endpoint during travel or reversal: compact %+v, sample %+v, expanded %+v", i, initial[i], sample, expanded[i])
+					}
+				}
+			}
+			if err := tt.Click(T("Open Now Playing")); err != nil {
+				t.Fatal(err)
+			}
+			if !a.nowPlaying.Peek() {
+				t.Fatal("expanded cover did not open Now Playing")
+			}
+			a.nowPlaying.Set(false)
+			n.open = false
+			n.bump()
+			step(24)
+			settled(tt)
+			closed := notchSharedFrame(t, tt, n, notchCurrentSample, notchNextSample, 1)
+			for i := range closed {
+				if notchBoundsDelta(initial[i], closed[i]) > 0.5 {
+					t.Fatalf("shared element %d did not return: %+v -> %+v", i, initial[i], closed[i])
+				}
+			}
+
+			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+			n.open = true
+			n.bump()
+			tt.Frame()
+			notchSharedFrame(t, tt, n, notchCurrentSample, notchNextSample, 1)
+			n.open = false
+			n.bump()
+			tt.Frame()
+			notchSharedFrame(t, tt, n, notchCurrentSample, notchNextSample, 1)
+			tt.SetPreferences(ui.Preferences{})
+
+			// A song change during travel replaces both lines without retaining
+			// the old pair. Clearing lyrics and hiding activity must also work
+			// through an open/close cycle, not just at an endpoint.
+			n.open = true
+			n.bump()
+			tt.Advance(59 * time.Millisecond)
+			tr := song("notch-replacement", "海风的另一面", "清风乐队")
+			tr.Album = a.pl.Current().Album
+			a.pl.Cue([]music.Track{tr})
+			a.pl.SetLyrics([]lyrics.Line{
+				{At: 10 * time.Second, End: 20 * time.Second, Text: "新歌把月色留在窗前"},
+				{At: 20 * time.Second, End: 30 * time.Second, Text: "下一站还有温柔灯火"},
+			})
+			a.pl.Hold(12 * time.Second)
+			for range 4 {
+				tt.Advance(9 * time.Millisecond)
+				notchSharedFrame(t, tt, n, "新歌把月色留在窗前", "下一站还有温柔灯火", 1)
+				notchLyricVisible(t, tt, notchCurrentSample, false)
+				notchLyricVisible(t, tt, notchNextSample, false)
+			}
+			settled(tt)
+			a.settings.NotchActivity = false
+			bump(a.settingsRev)
+			n.open = false
+			n.bump()
+			settled(tt)
+			notchSharedFrame(t, tt, n, "新歌把月色留在窗前", "下一站还有温柔灯火", 0)
+			n.open = true
+			n.bump()
+			for range 8 {
+				tt.Advance(9 * time.Millisecond)
+				notchSharedFrame(t, tt, n, "新歌把月色留在窗前", "下一站还有温柔灯火", -1)
+			}
+			settled(tt)
+			notchSharedFrame(t, tt, n, "新歌把月色留在窗前", "下一站还有温柔灯火", 1)
+			a.pl.SetLyrics(nil)
+			n.open = false
+			n.bump()
+			for range 24 {
+				tt.Advance(9 * time.Millisecond)
+				notchLyricVisible(t, tt, "新歌把月色留在窗前", false)
+				notchLyricVisible(t, tt, "下一站还有温柔灯火", false)
+			}
+			settled(tt)
+			notchSharedFrame(t, tt, n, "", "", 0)
+			n.open = true
+			n.bump()
+			for range 8 {
+				tt.Advance(9 * time.Millisecond)
+				notchSharedFrame(t, tt, n, "", "", -1)
+			}
+			settled(tt)
+			notchSharedFrame(t, tt, n, "", "", 1)
+		})
+	}
+}
+
+// notchSharedFrame reads committed geometry, not a second model of the
+// animation. One accessible instance of each visible item catches crossfades
+// between duplicate compact and expanded trees. A cover count of -1 permits
+// its expanded-only appearance while activity is disabled.
+func notchSharedFrame(t *testing.T, tt *ui.Tester, n *notch, current, next string, cover int) [3]ui.Rect {
+	t.Helper()
+	var bounds [3]ui.Rect
+	var counts [3]int
+	labels := [3]string{T("Open Now Playing"), current, next}
+	nodes := tt.AccessAll()
+	for _, node := range nodes {
+		if node.Offscreen || node.Bounds.W <= 0 || node.Bounds.H <= 0 {
+			continue
+		}
+		for i, label := range labels {
+			role := ui.RoleText
+			if i == 0 {
+				role = ui.RoleButton
+			}
+			if label != "" && node.Role == role && node.Name == label {
+				counts[i]++
+				bounds[i] = node.Bounds
+			}
+		}
+	}
+	panel := ui.Rect{X: (n.winW - n.width.Peek()) / 2, W: n.width.Peek(), H: n.height.Peek()}
+	camera := ui.Rect{X: (n.winW - n.w0) / 2, W: n.w0, H: n.h0}
+	for i, r := range bounds {
+		wantCount := 0
+		if labels[i] != "" {
+			wantCount = 1
+		}
+		if i == 0 {
+			wantCount = cover
+		}
+		if counts[i] > 1 || wantCount >= 0 && counts[i] != wantCount {
+			t.Fatalf("shared element %q has %d visible instances, want %d (-1 permits either)", labels[i], counts[i], wantCount)
+		}
+		if counts[i] == 0 {
+			continue
+		}
+		if r.X < panel.X-1 || r.X+r.W > panel.X+panel.W+1 || r.Y < -1 || r.Y+r.H > panel.H+1 {
+			t.Fatalf("shared element %q extends outside the body: %+v, body %+v", labels[i], r, panel)
+		}
+		if n.real && notchBoundsOverlap(r, camera) {
+			t.Fatalf("shared element %q overlaps the camera: %+v, camera %+v", labels[i], r, camera)
+		}
+	}
+	for i := range bounds {
+		for j := i + 1; j < len(bounds); j++ {
+			if counts[i] > 0 && counts[j] > 0 && notchBoundsOverlap(bounds[i], bounds[j]) {
+				t.Fatalf("shared elements overlap: %q %+v, %q %+v", labels[i], bounds[i], labels[j], bounds[j])
+			}
+		}
+	}
+	tr := n.a.pl.Current()
+	for _, node := range nodes {
+		if node.Offscreen || node.Bounds.W <= 0 || node.Bounds.H <= 0 {
+			continue
+		}
+		accessory := node.Role == ui.RoleButton
+		if tr != nil {
+			accessory = accessory || node.Name == tr.Name
+			for _, artist := range tr.Artists {
+				accessory = accessory || node.Name == artist.Name
+			}
+		}
+		for i := 1; i < len(bounds); i++ {
+			if accessory && counts[i] > 0 && notchBoundsOverlap(node.Bounds, bounds[i]) {
+				t.Fatalf("accessory %q %+v overlaps lyric %q %+v", node.Name, node.Bounds, labels[i], bounds[i])
+			}
+		}
+	}
+	return bounds
+}
+
+func notchBoundsOverlap(a, b ui.Rect) bool {
+	// Ignore only float32 rounding at touching edges, not visible overlap.
+	const epsilon = 0.001
+	return min(a.X+a.W, b.X+b.W)-max(a.X, b.X) > epsilon &&
+		min(a.Y+a.H, b.Y+b.H)-max(a.Y, b.Y) > epsilon
+}
+
+func notchCentersDelta(a, b ui.Rect) float64 {
+	return max(math.Abs(float64(a.X+a.W/2-b.X-b.W/2)), math.Abs(float64(a.Y+a.H/2-b.Y-b.H/2)))
+}
+
+func notchBoundsDelta(a, b ui.Rect) float64 {
+	return max(math.Abs(float64(a.X-b.X)), math.Abs(float64(a.Y-b.Y)), math.Abs(float64(a.W-b.W)), math.Abs(float64(a.H-b.H)))
+}
+
 // An incomplete built-in snapshot keeps lyrics below the housing across a primary display switch.
 func TestNotchIncompleteDisplayGeometry(t *testing.T) {
 	a, n, tt := notchLyricsFixture()
@@ -411,8 +649,9 @@ func TestNotchLyricsSetting(t *testing.T) {
 	}
 }
 
-// MM_FRAMES captures real and virtual geometry, next-line preview, long lines,
-// replacement, seek, idle and the Chinese settings page without changing displays.
+// MM_FRAMES captures real and virtual transitions, next-line preview, long
+// lines, replacement, seek, idle and settings without changing displays.
+// MM_NOTCH_COVER also records a built-in open/hold/close/hold loop at 40 fps.
 func TestNotchLyricsFrames(t *testing.T) {
 	dir := framesDir(t)
 	was := i18n.Language()
@@ -423,7 +662,22 @@ func TestNotchLyricsFrames(t *testing.T) {
 		settled(tt)
 		saveFrame(t, dir, "notch-lyrics-"+name+".png", tt.Image())
 	}
-	capture("real-collapsed")
+	transition := func(layout string) {
+		capture(layout + "-collapsed")
+		n.open = true
+		n.bump()
+		tt.Advance(34 * time.Millisecond)
+		saveFrame(t, dir, "notch-lyrics-"+layout+"-expanding-early.png", tt.Image())
+		tt.Advance(134 * time.Millisecond)
+		saveFrame(t, dir, "notch-lyrics-"+layout+"-expanding-middle.png", tt.Image())
+		capture(layout + "-expanded")
+		n.open = false
+		n.bump()
+		tt.Advance(134 * time.Millisecond)
+		saveFrame(t, dir, "notch-lyrics-"+layout+"-collapsing.png", tt.Image())
+		capture(layout + "-collapsed-again")
+	}
+	transition("real")
 	n.open = true
 	n.bump()
 	capture("expanded")
@@ -440,10 +694,17 @@ func TestNotchLyricsFrames(t *testing.T) {
 	n.open = false
 	n.bump()
 	capture("real-long")
+	n.open = true
+	n.bump()
+	tt.Advance(84 * time.Millisecond)
+	notchSharedFrame(t, tt, n, replacement[2].Text, notchNextSample, 1)
+	saveFrame(t, dir, "notch-lyrics-real-long-expanding-middle.png", tt.Image())
+	n.open = false
+	n.bump()
 	a.pl.SetLyrics(lines)
 	a.settings.NotchActivity = false
 	bump(a.settingsRev)
-	capture("activity-off")
+	transition("real-no-activity")
 	a.pl.Seek(42 * time.Second)
 	capture("real-last-line")
 	a.pl.Seek(12 * time.Second)
@@ -452,11 +713,11 @@ func TestNotchLyricsFrames(t *testing.T) {
 	bump(a.settingsRev)
 	for _, h := range []float32{24, 30} {
 		n.setGeometry(200, h, false)
-		capture(fmt.Sprintf("external-%d", int(h)))
+		transition(fmt.Sprintf("external-%d", int(h)))
 	}
 	a.settings.NotchActivity = false
 	bump(a.settingsRev)
-	capture("external-activity-off")
+	transition("external-no-activity")
 	a.pl.Seek(42 * time.Second)
 	capture("external-last-line")
 	a.pl.Seek(12 * time.Second)
@@ -467,7 +728,13 @@ func TestNotchLyricsFrames(t *testing.T) {
 	a.pl.Seek(35 * time.Second)
 	capture("instrumental")
 	a.pl.SetLyrics(nil)
-	capture("no-lyrics")
+	a.settings.NotchActivity = true
+	bump(a.settingsRev)
+	transition("real-no-lyrics")
+	a.settings.NotchVirtual = true
+	bump(a.settingsRev)
+	n.setGeometry(200, 30, false)
+	transition("external-no-lyrics")
 	idle := newTestApp()
 	idle.settings.Notch, idle.settings.NotchLyrics = true, true
 	idleNotch := &notch{a: idle, w0: 220, h0: 38, real: true, winW: notchWindowW, winH: notchWindowH, open: true}
@@ -479,6 +746,43 @@ func TestNotchLyricsFrames(t *testing.T) {
 	settings := ui.NewTester(a.settingsView, 780, 640)
 	settled(settings)
 	saveFrame(t, dir, "notch-lyrics-settings.png", settings.Image())
+	if os.Getenv("MM_NOTCH_COVER") != "" {
+		notchMotionFrames(t, dir)
+	}
+}
+
+// The loop uses the real view and its clock at native size. MM_NOTCH_COVER
+// names a repository image supplied by the disposable preview command.
+func notchMotionFrames(t *testing.T, dir string) {
+	t.Helper()
+	data, err := os.ReadFile(os.Getenv("MM_NOTCH_COVER"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bmp, img, _, err := artOf(data, 240)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, n, tt := notchLyricsFixtureWithCover(&artwork{bmp: bmp, tint: dominantColor(img)})
+	loopDir := filepath.Join(dir, "notch-loop")
+	if err := os.MkdirAll(loopDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	frame := 0
+	record := func(count int) {
+		for range count {
+			saveFrame(t, loopDir, fmt.Sprintf("frame-%03d.png", frame), tt.Image())
+			frame++
+			tt.Advance(9 * time.Millisecond)
+		}
+	}
+	record(8)
+	n.open = true
+	n.bump()
+	record(44) // 600 ms opening and 500 ms holding
+	n.open = false
+	n.bump()
+	record(44) // 600 ms closing and 500 ms holding
 }
 
 // macOnly skips a test of the greeting, which only macOS shows: the notch

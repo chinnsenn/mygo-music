@@ -1,6 +1,6 @@
 // [INPUT]: The current track, timed lyrics, playback position and notch settings.
-// [OUTPUT]: A current lyric and next-line preview below the camera housing, or a current lyric in the menu bar with a preview below it.
-// [POS]: The notch's lyric timeline and views, shared by both layouts.
+// [OUTPUT]: The current lyric and preview moving between the compact and expanded notch.
+// [POS]: The notch's lyric timeline, shared layout and painting.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 package app
@@ -19,13 +19,16 @@ import (
 )
 
 const (
-	notchCompactLyricH   = 26
-	notchCompactLyricGap = 4
-	notchCompactPreviewH = 22
-	notchExpandedLyricH  = 56
-	notchLyricPromotion  = 280 * time.Millisecond
-	notchMarqueeLead     = 400 * time.Millisecond
-	notchMarqueeTail     = 300 * time.Millisecond
+	notchCompactLyricH    = 26
+	notchCompactLyricGap  = 4
+	notchCompactPreviewH  = 22
+	notchExpandedLyricH   = 56
+	notchExpandedPreview  = 20
+	notchLyricCompactSize = 13
+	notchLyricActiveSize  = 16
+	notchLyricPromotion   = 280 * time.Millisecond
+	notchMarqueeLead      = 400 * time.Millisecond
+	notchMarqueeTail      = 300 * time.Millisecond
 )
 
 type notchLyricLine struct {
@@ -112,7 +115,7 @@ func notchLyricAt(lines []notchLyricLine, pos, length time.Duration) (index int,
 // watchLyrics shares one line schedule between the compact and expanded
 // layouts. It wakes at line boundaries and on player events. The painter
 // follows the same player position while a visible lyric is moving.
-func (n *notch) watchLyrics() {
+func (n *notch) watchLyrics(openAnim *ui.Animated) {
 	c := ui.Current()
 	a, pl := n.a, n.a.pl
 	frame := ui.NewSignal(notchLyricFrame{}).OwnedWrite()
@@ -134,7 +137,7 @@ func (n *notch) watchLyrics() {
 			return inputs{}
 		}
 		n.rev.Get()
-		if n.hello || (!n.real && !a.settings.NotchVirtual && !n.open) {
+		if n.hello || (!n.real && !a.settings.NotchVirtual && !n.open && openAnim.Get() <= 0) {
 			return inputs{}
 		}
 		track := a.ps.track.Get()
@@ -198,107 +201,111 @@ func (n *notch) watchLyrics() {
 	})
 }
 
-func (n *notch) compactLyrics(tr *music.Track, openAnim *ui.Animated) {
-	ui.DynamicOn(func() bool {
-		n.rev.Get()
-		return n.real || n.belowMenu
-	}, func(belowMenu bool) {
-		row := func(fallback string) {
-			inset := func() style.Length {
-				n.a.settingsRev.Get()
-				if !belowMenu && n.a.settings.NotchActivity {
-					return style.Length(17 + max(16, n.housingHeight()-12))
-				}
-				return 13
-			}
-			band := n.housingHeight
-			var top func() style.Length
-			if belowMenu {
-				top = func() style.Length { return style.Length(n.housingHeight() + notchCompactLyricGap) }
-				band = func() float32 { return notchCompactLyricH - notchCompactLyricGap }
-			} else {
-				top = func() style.Length { return 0 }
-			}
-			box := ui.Box().Style(
-				style.Position(style.Absolute), style.Left(inset), style.Right(inset), style.Top(top),
-				style.Height(func() style.Length {
-					return style.Length(band() + n.lyricFrame.Get().previewHeight())
-				}),
-				ui.LiveOpacity(func() float32 { return 1 - openAnim.Get() }),
-			)
-			n.drawLyrics(box, fallback, false)
-			box.Children(func() {
-				ui.Box().Role(ui.RoleText).Label(func() string {
-					if text := n.lyricFrame.Get().current.text; text != "" {
-						return text
-					}
-					return fallback
-				}).Style(style.Position(style.Absolute), style.Top(0), style.Width(style.Fill),
-					style.Height(func() style.Length { return style.Length(band()) }))
-				ui.Show(func() bool { return n.lyricFrame.Get().previewHeight() > 0 }, func() {
-					ui.Box().Role(ui.RoleText).Label(func() string { return n.lyricFrame.Get().next.text }).Style(
-						style.Position(style.Absolute), style.Bottom(0), style.Width(style.Fill), style.Height(notchCompactPreviewH),
-					)
-				})
-			})
-		}
-		if belowMenu {
-			ui.Show(func() bool { return n.lyricFrame.Get().current.text != "" }, func() { row("") })
-			return
-		}
-		row(tr.Name)
-	})
+// notchLyricLayout uses one clip and two labeled rows throughout the spring.
+// Centers are relative to the top of the clip, including during line promotion.
+type notchLyricLayout struct {
+	bounds                       ui.Rect
+	currentHeight, previewHeight float32
+	oldCenter, nextCenter        float32
+	fontProgress, opacity        float32
+	shared, title                bool
 }
 
-func (n *notch) expandedLyrics(height float32) {
-	box := ui.Box().Style(style.Width(style.Fill), style.Height(height), style.Shrink(0))
-	n.drawLyrics(box, "", true)
+func (m notchMotion) lyricLayout(f notchLyricFrame) notchLyricLayout {
+	title := f.current.text == "" && m.compactLyrics && m.inline && m.compactRest
+	if !m.lyrics || (f.current.text == "" && !title) {
+		return notchLyricLayout{}
+	}
+
+	p := m.progress
+	preview := f.next.text != ""
+	cover := m.expandedCover()
+	expandedY := cover.Y + cover.H + notchOpenGap
+	expandedHeight := float32(notchExpandedLyricH - notchOpenGap)
+	expandedCurrent := expandedHeight - notchExpandedPreview
+	nextCenter := expandedCurrent + notchExpandedPreview/2
+	oldCenter := expandedCurrent / 2
+	if !preview {
+		expandedCurrent = expandedHeight
+	}
+	if !m.compactLyrics {
+		bounds := ui.Rect{X: -notchOpenW/2 + notchOpenInset, Y: expandedY + m.expandedShift(), W: notchOpenW - 2*notchOpenInset, H: expandedHeight}
+		return notchLyricLayout{
+			bounds: bounds, currentHeight: expandedCurrent, previewHeight: expandedHeight - expandedCurrent,
+			oldCenter: oldCenter, nextCenter: nextCenter, fontProgress: 1, opacity: m.expandedOnlyOpacity(bounds),
+		}
+	}
+
+	compactY, compactCurrent := m.housing+notchCompactLyricGap, float32(notchCompactLyricH-notchCompactLyricGap)
+	inset, widthProgress := float32(13), p
+	if m.inline {
+		compactY, compactCurrent = 0, m.housing
+		if m.activity {
+			compactCover := m.compactCover(m.compactWidth)
+			inset = notchWingInset + 10 + max(16, compactCover.W)
+			// The inline line starts between the wings. Widen it only as
+			// its top passes the moving cover and the menu-bar levels.
+			above := compactCover.Y + compactCover.H
+			below := expandedY - cover.Y - cover.H
+			widthProgress = notchProgress((p*(above+below) - above) / below)
+		}
+	}
+	compactNextCenter := compactCurrent/2 + min(12, compactCurrent/2)
+	previewHeight := float32(0)
+	if preview {
+		compactNextCenter = compactCurrent + notchCompactPreviewH/2
+		previewHeight = notchMix(notchCompactPreviewH, notchExpandedPreview, p)
+	}
+	currentHeight := notchMix(compactCurrent, expandedCurrent, p)
+	width := notchMix(max(0, m.compactWidth-2*inset), notchOpenW-2*notchOpenInset, widthProgress)
+	return notchLyricLayout{
+		bounds:        ui.Rect{X: -width / 2, Y: notchMix(compactY, expandedY, p), W: width, H: currentHeight + previewHeight},
+		currentHeight: currentHeight, previewHeight: previewHeight,
+		oldCenter: notchMix(compactCurrent/2, oldCenter, p), nextCenter: notchMix(compactNextCenter, nextCenter, p),
+		fontProgress: p, opacity: 1, shared: !title, title: title,
+	}
+}
+
+func (n *notch) sharedLyrics(tr *music.Track, motion *ui.Memo[notchMotion], layout *ui.Memo[notchLyricLayout]) {
+	box := ui.Box().Style(
+		style.Position(style.Absolute),
+		style.Left(func() style.Length { return style.Length(layout.Get().bounds.X + motion.Get().width/2) }),
+		style.Top(func() style.Length { return style.Length(layout.Get().bounds.Y) }),
+		style.Width(func() style.Length { return style.Length(layout.Get().bounds.W) }),
+		style.Height(func() style.Length { return style.Length(layout.Get().bounds.H) }),
+		ui.LiveOpacity(func() float32 { return layout.Get().opacity }),
+	)
 	box.Children(func() {
-		ui.Box().Role(ui.RoleText).Label(func() string { return n.lyricFrame.Get().current.text }).Style(
-			style.Position(style.Absolute), style.Top(0), style.Width(style.Fill),
-			style.Height(func() style.Length {
-				if n.lyricFrame.Get().next.text != "" {
-					return 24
-				}
-				return style.Length(height)
-			}),
-		)
-		ui.Show(func() bool { return n.lyricFrame.Get().next.text != "" }, func() {
+		ui.Box().Role(ui.RoleText).Label(func() string {
+			if layout.Get().title {
+				return tr.Name
+			}
+			return n.lyricFrame.Get().current.text
+		}).Style(style.Position(style.Absolute), style.Top(0), style.Width(style.Fill),
+			style.Height(func() style.Length { return style.Length(layout.Get().currentHeight) }))
+		ui.Show(func() bool { return layout.Get().previewHeight > 0 }, func() {
 			ui.Box().Role(ui.RoleText).Label(func() string { return n.lyricFrame.Get().next.text }).Style(
-				style.Position(style.Absolute), style.Bottom(0), style.Width(style.Fill), style.Height(20),
+				style.Position(style.Absolute), style.Bottom(0), style.Width(style.Fill),
+				style.Height(func() style.Length { return style.Length(layout.Get().previewHeight) }),
 			)
 		})
 	})
-}
-
-var (
-	notchLyricCompactText = style.Of(style.FontSize(13), style.FontWeight(500), style.SingleLine(true))
-	notchLyricActiveText  = style.Of(style.FontSize(16), style.FontWeight(600), style.SingleLine(true))
-	notchLyricFadeIn      = ui.LinearGradient{Angle: 90, From: style.RGB(0, 0, 0), To: style.Transparent}
-	notchLyricFadeOut     = ui.LinearGradient{Angle: 90, From: style.Transparent, To: style.RGB(0, 0, 0)}
-)
-
-func (n *notch) drawLyrics(box ui.Element, fallback string, expanded bool) {
-	font := notchLyricCompactText
-	if expanded {
-		font = notchLyricActiveText
-	}
 	ui.Effect(func() {
 		n.lyricFrame.Get()
+		layout.Get()
 		box.Repaint()
 	})
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
-		if r.W <= 0 || r.H <= 0 {
+		geo := layout.Peek()
+		if r.Empty() || geo.opacity <= 0 {
+			return
+		}
+		if geo.title {
+			text := p.ShapeText(tr.Name, notchLyricCompactText, 0)
+			paintNotchLyric(p, r, text, r.Y+r.H/2, 0, 1)
 			return
 		}
 		f := n.lyricFrame.Peek()
-		if f.current.text == "" {
-			if fallback != "" {
-				layout := p.ShapeText(fallback, font, 0)
-				paintNotchLyric(p, r, layout, r.Y+r.H/2, 0, 1)
-			}
-			return
-		}
 		pos := f.position
 		if f.playing {
 			pos = n.a.pl.Position()
@@ -311,34 +318,52 @@ func (n *notch) drawLyrics(box ui.Element, fallback string, expanded bool) {
 				p.AnimationFrame()
 			}
 		}
-		center, step := r.Y+r.H/2, min(12, r.H/2)
-		oldCenter, nextCenter := center, center+step
-		switch {
-		case expanded:
-			oldCenter, nextCenter, step = r.Y+12, r.Y+34, 22
-			if f.next.text != "" {
-				center = oldCenter
-			}
-		case f.next.text != "":
-			h := r.H - notchCompactPreviewH
-			center = r.Y + h/2
-			oldCenter, nextCenter = center, r.Y+h+notchCompactPreviewH/2
-			step = nextCenter - center
-		}
+		font, scale := notchLyricFont(geo.fontProgress)
+		center := r.Y + notchMix(geo.nextCenter, geo.currentHeight/2, phase)
 		p.Clip(r, 0, func() {
 			if phase < 1 {
 				old := p.ShapeText(f.previous.text, font, 0)
-				offset := notchMarquee(p, f.previous, f.current.at, old.Width-r.W, r.W, false, reduce)
-				paintNotchLyric(p, r, old, oldCenter-step*phase, offset, 1-phase)
+				offset := notchMarquee(p, f.previous, f.current.at, old.Width*scale-r.W, r.W, false, reduce)
+				oldCenter := r.Y + geo.oldCenter - (geo.nextCenter-geo.oldCenter)*phase
+				paintScaledNotchLyric(p, r, old, oldCenter, offset, 1-phase, scale)
 			}
 			current := p.ShapeText(f.current.text, font, 0)
-			offset := notchMarquee(p, f.current, pos, current.Width-r.W, r.W, f.playing, reduce)
-			paintNotchLyric(p, r, current, center+(nextCenter-center)*(1-phase), offset, 0.45+0.55*phase)
+			// The same playback position drives travel across the live overflow,
+			// including when the line fits at one end and scrolls at the other.
+			offset := notchMarquee(p, f.current, pos, current.Width*scale-r.W, r.W, f.playing, reduce)
+			paintScaledNotchLyric(p, r, current, center, offset, 0.45+0.55*phase, scale)
 			if f.next.text != "" {
 				next := p.ShapeText(f.next.text, notchLyricCompactText, 0)
-				paintNotchLyric(p, r, next, nextCenter+9*(1-phase), 0, 0.45*phase)
+				paintNotchLyric(p, r, next, r.Y+geo.nextCenter+9*(1-phase), 0, 0.45*phase)
 			}
 		})
+	})
+}
+
+var (
+	notchLyricCompactText = style.Of(style.FontSize(notchLyricCompactSize), style.FontWeight(500), style.SingleLine(true))
+	notchLyricActiveText  = style.Of(style.FontSize(notchLyricActiveSize), style.FontWeight(600), style.SingleLine(true))
+	notchLyricFadeIn      = ui.LinearGradient{Angle: 90, From: style.RGB(0, 0, 0), To: style.Transparent}
+	notchLyricFadeOut     = ui.LinearGradient{Angle: 90, From: style.Transparent, To: style.RGB(0, 0, 0)}
+)
+
+func notchLyricFont(progress float32) (style.Attr, float32) {
+	// Scale cached endpoint fonts instead of shaping at a new size each frame.
+	size := notchMix(notchLyricCompactSize, notchLyricActiveSize, progress)
+	if progress < 0.5 {
+		return notchLyricCompactText, size / notchLyricCompactSize
+	}
+	return notchLyricActiveText, size / notchLyricActiveSize
+}
+
+func paintScaledNotchLyric(p *ui.Painter, r ui.Rect, text *ui.TextLayout, center, offset, alpha, scale float32) {
+	if scale == 1 {
+		paintNotchLyric(p, r, text, center, offset, alpha)
+		return
+	}
+	p.Transform(ui.Matrix{A: scale, D: scale, X: r.X * (1 - scale), Y: center * (1 - scale)}, func() {
+		r.W /= scale
+		paintNotchLyric(p, r, text, center, offset/scale, alpha)
 	})
 }
 

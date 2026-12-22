@@ -88,25 +88,38 @@ func TestNowPlayingFrameBudget(t *testing.T) {
 // Seeking and geometry changes may request a frame, but must settle again.
 func TestNotchLyricsIdleFrameBudget(t *testing.T) {
 	a, n, tt := notchLyricsFixture()
-	n.open = true
-	n.bump()
-	for _, pos := range []time.Duration{12 * time.Second, 35 * time.Second} {
-		a.pl.Seek(pos)
-		settled(tt)
-		tt.Advance(time.Second)
-		if tt.FrameRequested() {
-			t.Fatalf("held notch at %v asks for frames", pos)
+	a.settings.NotchVirtual = true
+	bump(a.settingsRev)
+	for _, real := range []bool{true, false} {
+		if real {
+			n.setGeometry(220, 38, true)
+		} else {
+			n.setGeometry(200, 30, false)
+		}
+		for _, pos := range []time.Duration{12 * time.Second, 35 * time.Second} {
+			a.pl.Seek(pos)
+			for _, open := range []bool{true, false} {
+				n.open = open
+				n.bump()
+				settled(tt)
+				tt.Advance(time.Second)
+				if tt.FrameRequested() {
+					t.Fatalf("held notch real=%v open=%v at %v asks for frames", real, open, pos)
+				}
+			}
 		}
 	}
 	a.pl.SetLyrics(nil)
-	n.open = false
-	n.setGeometry(200, 24, false)
-	a.settings.NotchVirtual = true
+	a.settings.NotchActivity = false
 	bump(a.settingsRev)
-	settled(tt)
-	tt.Advance(time.Second)
-	if tt.FrameRequested() {
-		t.Fatal("cleared virtual notch asks for frames")
+	for _, open := range []bool{true, false} {
+		n.open = open
+		n.bump()
+		settled(tt)
+		tt.Advance(time.Second)
+		if tt.FrameRequested() {
+			t.Fatalf("cleared virtual notch open=%v asks for frames", open)
+		}
 	}
 }
 
