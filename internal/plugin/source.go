@@ -18,13 +18,16 @@ func (p *Plugin) stamp(tracks []music.Track) {
 	}
 }
 
-func (p *Plugin) stampBrowse(b *music.Browse) {
-	for i := range b.Sections {
-		s := &b.Sections[i]
-		p.stamp(s.Tracks)
-		for k := range s.Playlists {
-			p.stamp(s.Playlists[k].Tracks)
-		}
+func (p *Plugin) stampPlaylists(playlists []music.Playlist) {
+	for i := range playlists {
+		p.stamp(playlists[i].Tracks)
+	}
+}
+
+func (p *Plugin) stampSections(sections []music.Section) {
+	for i := range sections {
+		p.stamp(sections[i].Tracks)
+		p.stampPlaylists(sections[i].Playlists)
 	}
 }
 
@@ -48,15 +51,23 @@ func (p *Plugin) Account() (*music.Account, error) {
 }
 
 func (p *Plugin) Search(query string, kind music.SearchKind, offset int) (*music.SearchResult, error) {
+	method := "search"
+	params := map[string]any{"query": query, "offset": offset}
+	switch kind {
+	case music.SearchAll:
+		method = "searchAll"
+	case music.SearchVideos:
+		method = "searchVideos"
+	default:
+		params["kind"] = kind
+	}
 	var r music.SearchResult
-	err := p.call("search", map[string]any{"query": query, "kind": kind, "offset": offset}, &r)
-	if err != nil {
+	if err := p.call(method, params, &r); err != nil {
 		return nil, err
 	}
 	p.stamp(r.Tracks)
-	for i := range r.Playlists {
-		p.stamp(r.Playlists[i].Tracks)
-	}
+	p.stampPlaylists(r.Playlists)
+	p.stampSections(r.Sections)
 	return &r, nil
 }
 
@@ -73,7 +84,7 @@ func (p *Plugin) Home() (*music.Browse, error) {
 	if err := p.call("home", nil, &b); err != nil {
 		return nil, err
 	}
-	p.stampBrowse(&b)
+	p.stampSections(b.Sections)
 	return &b, nil
 }
 
@@ -82,7 +93,7 @@ func (p *Plugin) Browse(page string) (*music.Browse, error) {
 	if err := p.call("browse", map[string]string{"page": page}, &b); err != nil {
 		return nil, err
 	}
-	p.stampBrowse(&b)
+	p.stampSections(b.Sections)
 	return &b, nil
 }
 

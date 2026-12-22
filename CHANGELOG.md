@@ -6,6 +6,7 @@ All notable changes to MyGo Music are written down here. Versions follow [Semant
 
 ### Added
 
+- Search can open on an All tab with mixed results and offer a Videos tab whose results play like songs, when the current plugin provides those searches.
 - Show Scrolling Lyrics in Settings > Notch Player is off by default. Turn it on to see the current and next lines in the collapsed and expanded player. On a MacBook, collapsed lyrics sit below the camera housing. On displays without a notch, enable Keep It Showing Without a Notch to keep the collapsed player visible.
 - While Cross-Source Lyrics is enabled, the current song's menu offers Search Lyrics. Edit the title and artist, search the configured catalogues, preview timed lyrics and translations, save a manual choice, or restore automatic matching. Choices persist across restarts and remain saved while the feature is off; changing the song, disabling the feature or changing catalogue settings cancels the search and rejects obsolete results.
 - Settings > Experiments > Cross-Source Lyrics is off by default and can fill in timed lyrics when a song's source has none. Choose up to three lyric sources in priority order, overall and per-request timeouts, hit and miss cache lifetimes and cache capacity; a separate button clears lyric lookup caches without deleting songs. Changes are saved and apply to the current song when enabled. Matching considers artist, title, album, duration and live versions, including Traditional and Simplified Chinese metadata. Local LRC and plugin-provided word timings take priority.

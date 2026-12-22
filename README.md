@@ -115,6 +115,8 @@ Export a function for each thing the plugin does. Each takes one object of param
 | `home` | | `Browse` |
 | `browse` | `{page}` | `Browse` |
 | `search` | `{query, kind, offset}`, where `kind` is `tracks`, `albums`, `artists`, `playlists` or `shows` | `{tracks or albums or ..., more}` |
+| `searchAll` | `{query, offset}` | `{sections: [Section], more}` |
+| `searchVideos` | `{query, offset}` | `{tracks: [Track], more}` |
 | `suggest` | `{query}` | `[string]` |
 | `recent` | | `[Track]` |
 | `played` | `{id}` | |
@@ -150,6 +152,8 @@ Export a function for each thing the plugin does. Each takes one object of param
 | `remoteUse` | `{deviceId}` | |
 
 The shapes are in [`internal/music/music.go`](internal/music/music.go) by their JSON names. Times are in milliseconds. A `Browse` is `{title, subtitle, imageUrl, description, sections}`: with an `imageUrl`, such as a listener's avatar, it's headed round, as an artist's page is, and `description` goes under the title a line to each line. A section can hold `tracks`, `albums`, `artists`, `playlists`, `shows`, `stations`, `links` (`{title, subtitle, imageUrl, page}`), a `morePage`, and `empty`, what it says while it holds nothing. A source's first section of `tracks` leads its Home as a card of the day's songs, which opens a page of all of them, headed by the section's `pageTitle` if it has one, else its `title`, and its `subtitle` after the count of songs. A show's `publisherPage` is a `browse` page of who publishes it, which their name on the show's page opens.
+
+Plugins can add `searchAll` and `searchVideos` alongside `search`. All opens for each new query when available and shows sections in the order returned. A section can mix result types, and Videos uses ordinary playable tracks. Both exports start at offset `0`. The next offset counts the individual results already returned, including each item in a mixed section. A playlist counts as one result. Return `more: true` when a nonempty page has a continuation.
 
 An `imageUrl` can say where its size goes, with `{size}`, for an image server that makes pictures the size asked: `https://img.example.com/cover.jpg?param={size}y{size}` or `https://img.example.com/{size}/cover.jpg`. The app fills in how many pixels across it shows the picture at, 40 in a row and 600 in Now Playing, or 600 where nothing asks for a size. `%7Bsize%7D`, as JavaScript's `URL` writes it in a query, counts too. An app older than 0.1.20 fetches `{size}` as it is, so a plugin that gives it wants a `minAppVersion` of 0.1.20. Without it, give pictures at about 800 pixels if the service can, rather than as large as they were made: the app fetches and decodes the whole of each, a few megabytes for one thousands of pixels across, to show it in a row.
 

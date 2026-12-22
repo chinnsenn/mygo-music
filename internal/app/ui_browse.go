@@ -72,7 +72,7 @@ func (a *app) browsePage() {
 			a.trackSkeleton(a.pageShimmer(), true, func() {})
 			return
 		}
-		a.browseRows(d.page, id, func() { a.browseHeader(d.page) })
+		a.browseRows(d.page.Sections, func() { a.browseHeader(d.page) }, nil)
 	})
 }
 
@@ -152,24 +152,27 @@ const (
 
 // browseLayout lays out page in rows. The first section of Home, if tracks, is
 // the card that leads it.
-func browseLayout(page *music.Browse, pageID string, cols int) []browseRow {
+func browseLayout(sections []music.Section, page pageKind, cols int) []browseRow {
+	home := page == pageHome
 	var rows []browseRow
 	cards := func(kind rowKind, s, n int) {
 		for from := 0; from < n; from += cols {
 			rows = append(rows, browseRow{kind, s, from, min(from+cols, n)})
 		}
 	}
-	for s := range page.Sections {
-		sec := &page.Sections[s]
-		if s == 0 && pageID == "" && len(sec.Tracks) > 0 {
+	for s := range sections {
+		sec := &sections[s]
+		// Search can return consecutive runs of different types for one heading.
+		repeatTitle := page == pageSearch && s > 0 && sec.Title == sections[s-1].Title
+		if s == 0 && home && len(sec.Tracks) > 0 {
 			rows = append(rows, browseRow{rowFeature, s, 0, 0})
 			if len(sec.Albums)+len(sec.Artists)+len(sec.Playlists)+len(sec.Shows)+len(sec.Stations)+len(sec.Links) == 0 {
 				continue
 			}
-		} else if sec.Title != "" || sec.MorePage != "" {
+		} else if sec.MorePage != "" || sec.Title != "" && !repeatTitle {
 			rows = append(rows, browseRow{rowTitle, s, 0, 0})
 		}
-		if s != 0 || pageID != "" {
+		if s != 0 || !home {
 			for i := range sec.Tracks {
 				rows = append(rows, browseRow{rowTrack, s, i, i})
 			}
@@ -180,7 +183,7 @@ func browseLayout(page *music.Browse, pageID string, cols int) []browseRow {
 		cards(rowShows, s, len(sec.Shows))
 		cards(rowStations, s, len(sec.Stations))
 		cards(rowLinks, s, len(sec.Links))
-		if sec.Empty != "" && len(sec.Tracks)+len(sec.Albums)+len(sec.Artists)+len(sec.Playlists)+len(sec.Shows)+len(sec.Stations)+len(sec.Links) == 0 {
+		if sec.Empty != "" && sec.Len() == 0 {
 			rows = append(rows, browseRow{rowEmpty, s, 0, 0})
 		}
 	}
@@ -189,35 +192,48 @@ func browseLayout(page *music.Browse, pageID string, cols int) []browseRow {
 
 type browseListItem struct {
 	header      bool
+	footer      bool
 	row         browseRow
 	cols        int
 	featureNext bool
 }
 
-// browseRows shows a page under a header, which scrolls with it.
-func (a *app) browseRows(page *music.Browse, pageID string, header func()) {
+// browseRows shows all section rows with a scrolling header and optional footer.
+func (a *app) browseRows(sections []music.Section, header, footer func()) {
+	route := a.route.Peek()
 	c := ui.Current()
 	top, bottom := a.insets()
 	now := c.Now()
 	items := ui.NewMemoFunc(func() []browseListItem {
 		cols := a.columns(156)
-		layout := browseLayout(page, pageID, cols)
-		out := make([]browseListItem, 0, len(layout)+1)
+		layout := browseLayout(sections, route.page, cols)
+		out := make([]browseListItem, 0, len(layout)+2)
 		out = append(out, browseListItem{header: true, cols: cols})
 		for i, r := range layout {
 			nextSame := i+1 < len(layout) && layout[i+1].section == r.section
 			out = append(out, browseListItem{row: r, cols: cols, featureNext: nextSame})
 		}
+		if footer != nil {
+			out = append(out, browseListItem{footer: true})
+		}
 		return out
 	}, nil)
 
+	headerInset := float32(12)
+	if route.page == pageSearch {
+		headerInset = 0
+	}
 	l := ui.List(items, func(it browseListItem) browseListItem { return it }, func(it browseListItem, _ ui.ListRow) {
 		if it.header {
-			ui.Column().Style(style.Padding(0, 12, 0, 12)).Children(header)
+			ui.Column().Style(style.Padding(0, headerInset, 0, headerInset)).Children(header)
+			return
+		}
+		if it.footer {
+			ui.Column().Style(style.Padding(0, 12, 0, 12)).Children(footer)
 			return
 		}
 		r := it.row
-		sec := &page.Sections[r.section]
+		sec := &sections[r.section]
 		switch r.kind {
 		case rowFeature:
 			// What else its section has follows it untitled, as the card has
@@ -226,7 +242,7 @@ func (a *app) browseRows(page *music.Browse, pageID string, header func()) {
 			if it.featureNext {
 				below = cardRowGap
 			}
-			ui.Box().Style(style.Padding(0, 12, below, 12)).Children(func() { a.featureCard(sec, pageID, r.section, now) })
+			ui.Box().Style(style.Padding(0, 12, below, 12)).Children(func() { a.featureCard(sec, route.id, r.section, now) })
 		case rowTitle:
 			a.browseTitle(sec, r.section == 0)
 		case rowTrack:
@@ -240,7 +256,7 @@ func (a *app) browseRows(page *music.Browse, pageID string, header func()) {
 		style.Grow(1),
 		style.Padding(top+pageGap, pagePad-12, bottom+32, pagePad-12),
 	)
-	l.Key(a.route.Peek()).TrackScroll(a.pageScroll).ScrollbarInsets(style.Pad(top, 0, bottom, 0))
+	l.Key(route).TrackScroll(a.pageScroll).ScrollbarInsets(style.Pad(top, 0, bottom, 0))
 }
 
 // browseTitle is a section's title, with a way to all of it if there's more.

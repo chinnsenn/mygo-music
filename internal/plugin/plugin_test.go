@@ -95,6 +95,75 @@ export async function recent() {
 	}
 }
 
+// Optional searches use their own exports, preserve legacy arguments, and stamp
+// every playable result, including tracks inside a mixed section's playlist.
+func TestOptionalSearchExports(t *testing.T) {
+	p := load(t, plain, `
+export function search({ query, kind, offset }) {
+  return { tracks: [{ id: "legacy", name: query + ":" + kind + ":" + offset }] };
+}
+export function searchAll({ query, offset, ...rest }) {
+  if (Object.keys(rest).length) throw new Error("unexpected searchAll arguments");
+  return { more: true, sections: [
+    { title: query, tracks: [{ id: "song", source: "other" }],
+      albums: [{ id: "album" }], artists: [{ id: "artist" }],
+      playlists: [{ id: "list", tracks: [{ id: "nested", source: "other" }, { id: "nested2" }] }],
+      shows: [{ id: "show" }], stations: [{ id: "station" }], links: [{ page: "browse" }] },
+    { title: String(offset), tracks: [{ id: "another" }] },
+  ] };
+}
+export function searchVideos({ query, offset, ...rest }) {
+  if (Object.keys(rest).length) throw new Error("unexpected searchVideos arguments");
+  return { more: true, tracks: [{ id: "video", name: query + ":" + offset, source: "other" }] };
+}`)
+	if !p.Can("searchAll") || !p.Can("searchVideos") {
+		t.Fatal("optional search exports are unavailable")
+	}
+	all, err := p.Search("Northern Lights", music.SearchAll, 11)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !all.More || all.Len() != 8 || len(all.Sections) != 2 || all.Sections[0].Title != "Northern Lights" || all.Sections[1].Title != "11" {
+		t.Fatalf("mixed search returned %+v", all)
+	}
+	sections := all.Sections
+	if len(sections[0].Tracks) != 1 || len(sections[0].Playlists) != 1 || len(sections[0].Playlists[0].Tracks) != 2 || len(sections[1].Tracks) != 1 {
+		t.Fatalf("mixed search lost playable results: %+v", sections)
+	}
+	for _, tr := range []music.Track{sections[0].Tracks[0], sections[0].Playlists[0].Tracks[0], sections[0].Playlists[0].Tracks[1], sections[1].Tracks[0]} {
+		if tr.Source != "x" {
+			t.Errorf("track %q has source %q", tr.ID, tr.Source)
+		}
+	}
+	videos, err := p.Search("Northern Lights", music.SearchVideos, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !videos.More || len(videos.Tracks) != 1 || videos.Tracks[0].Name != "Northern Lights:3" || videos.Tracks[0].Source != "x" {
+		t.Fatalf("video search returned %+v", videos)
+	}
+	songs, err := p.Search("Northern Lights", music.SearchTracks, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(songs.Tracks) != 1 || songs.Tracks[0].Name != "Northern Lights:tracks:2" {
+		t.Fatalf("legacy search returned %+v", songs)
+	}
+}
+
+// A plugin that only exports the original search does not receive All or Videos requests.
+func TestOptionalSearchExportsMissing(t *testing.T) {
+	p := load(t, plain, `export function search() { throw new Error("unexpected call"); }`)
+	for name, kind := range map[string]music.SearchKind{"searchAll": music.SearchAll, "searchVideos": music.SearchVideos} {
+		if p.Can(name) {
+			t.Errorf("plugin can %s without its export", name)
+		}
+		if _, err := p.Search("song", kind, 0); !errors.Is(err, music.ErrUnsupported) {
+			t.Errorf("searching %s returned %v", kind, err)
+		}
+	}
+}
+
 // TypeScript runs as it is, so plugins needn't be built.
 func TestTypeScript(t *testing.T) {
 	p := load(t, `{"id":"x","main":"index.ts"}`, `

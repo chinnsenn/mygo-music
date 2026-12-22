@@ -10,19 +10,28 @@ import (
 	"mygo-music/internal/music"
 )
 
-// searchKinds are the kinds of search, as their tabs show them, and what the
-// source has to have for the kind's results to go anywhere.
-var searchKinds = []struct {
-	kind  music.SearchKind
+// searchTabs names each kind and the capability its results need.
+var searchTabs = map[music.SearchKind]struct {
 	label string
 	needs string
 }{
-	{music.SearchTracks, N("Songs"), ""},
-	{music.SearchArtists, N("Artists"), "artist"},
-	{music.SearchAlbums, N("Albums"), "album"},
-	{music.SearchPlaylists, N("Playlists"), "playlist"},
-	{music.SearchShows, N("Podcasts"), "show"},
+	music.SearchAll:       {N("All"), "searchAll"},
+	music.SearchTracks:    {N("Songs"), "search"},
+	music.SearchVideos:    {N("Videos"), "searchVideos"},
+	music.SearchAlbums:    {N("Albums"), "album"},
+	music.SearchArtists:   {N("Artists"), "artist"},
+	music.SearchPlaylists: {N("Playlists"), "playlist"},
+	music.SearchShows:     {N("Podcasts"), "show"},
 }
+
+var (
+	searchOrder = []music.SearchKind{
+		music.SearchTracks, music.SearchArtists, music.SearchAlbums, music.SearchPlaylists, music.SearchShows,
+	}
+	extendedSearchOrder = []music.SearchKind{
+		music.SearchAll, music.SearchTracks, music.SearchVideos, music.SearchAlbums, music.SearchArtists, music.SearchPlaylists, music.SearchShows,
+	}
+)
 
 // searchData is what a search found, as far as its pages have loaded.
 type searchData struct {
@@ -30,14 +39,17 @@ type searchData struct {
 	page paged
 }
 
-// search searches for q, of the kind last searched for.
+// search starts a new query in All when available. Resubmitting the same
+// query uses the current kind, as do sources without All.
 func (a *app) search(q string) {
 	q = strings.TrimSpace(q)
 	if q == "" {
 		return
 	}
 	kind := a.searched.kind
-	if kind == "" {
+	if a.can("searchAll") && (kind == "" || q != a.searched.query) {
+		kind = music.SearchAll
+	} else if kind == "" {
 		kind = music.SearchTracks
 	}
 	a.searchFor(route{page: pageSearch, src: a.id, query: q, kind: kind})
@@ -87,6 +99,7 @@ func (a *app) moreResults(lib *library, r route, d *searchData) {
 				bump(lib.pageRev)
 				return
 			}
+			d.res.Sections = append(d.res.Sections, res.Sections...)
 			d.res.Tracks = append(d.res.Tracks, res.Tracks...)
 			d.res.Albums = append(d.res.Albums, res.Albums...)
 			d.res.Artists = append(d.res.Artists, res.Artists...)
@@ -134,16 +147,21 @@ func (a *app) searchPage() {
 			return
 		}
 		header := func() { a.searchHeader(r, d) }
-		more := func() { a.moreResults(lib, r, d) }
-		if r.kind == music.SearchTracks {
-			if !d.page.loaded && d.page.loading {
-				a.trackSkeleton(a.pageShimmer(), true, header)
-				return
-			}
-			a.trackRows(d.res.Tracks, true, header, func() {
-				a.pageFoot(func() paged { lib.pageRev.Get(); return d.page }, more)
-				a.searchEmpty(d)
-			})
+		footer := func() {
+			a.pageFoot(func() paged { lib.pageRev.Get(); return d.page }, func() { a.moreResults(lib, r, d) })
+			a.searchEmpty(d)
+		}
+		tracks := r.kind == music.SearchTracks || r.kind == music.SearchVideos
+		if (tracks || r.kind == music.SearchAll) && !d.page.loaded && d.page.loading {
+			a.trackSkeleton(a.pageShimmer(), true, header)
+			return
+		}
+		if tracks {
+			a.trackRows(d.res.Tracks, true, header, footer)
+			return
+		}
+		if r.kind == music.SearchAll {
+			a.browseRows(d.res.Sections, header, footer)
 			return
 		}
 		a.scrollPage(func() {
@@ -179,8 +197,7 @@ func (a *app) searchPage() {
 				a.playlistCardsSkeleton(a.pageShimmer(), a.columnsPeek(156), 156, false)
 				return
 			}
-			a.pageFoot(func() paged { lib.pageRev.Get(); return d.page }, more)
-			a.searchEmpty(d)
+			footer()
 		})
 	})
 }
@@ -202,13 +219,18 @@ func (a *app) searchHeader(r route, d *searchData) {
 	var kinds []music.SearchKind
 	var labels []string
 	at := 0
-	for _, k := range searchKinds {
-		if k.needs == "" || a.can(k.needs) {
-			if k.kind == r.kind {
+	order := searchOrder
+	if a.can("searchAll") || a.can("searchVideos") {
+		order = extendedSearchOrder
+	}
+	for _, kind := range order {
+		tab := searchTabs[kind]
+		if a.can(tab.needs) {
+			if kind == r.kind {
 				at = len(kinds)
 			}
-			kinds = append(kinds, k.kind)
-			labels = append(labels, T(k.label))
+			kinds = append(kinds, kind)
+			labels = append(labels, T(tab.label))
 		}
 	}
 	if len(kinds) < 2 {

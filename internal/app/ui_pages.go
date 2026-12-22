@@ -75,7 +75,7 @@ func (a *app) homePage() {
 		lib.accountRev.Get()
 		a.localRev.Get()
 		if lib.home != nil && len(lib.home.Sections) > 0 {
-			a.browseRows(lib.home, "", func() { a.homeHello(now) })
+			a.browseRows(lib.home.Sections, func() { a.homeHello(now) }, nil)
 			return
 		}
 		loading := lib.homeLoading || !lib.started || lib.accountUnknown()

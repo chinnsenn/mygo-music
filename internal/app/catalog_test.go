@@ -148,6 +148,270 @@ func TestSearchLoadsMore(t *testing.T) {
 	}
 }
 
+func extendedSearchApp() *app {
+	a := newTestApp()
+	f := fake(a)
+	f.caps["searchAll"], f.caps["searchVideos"] = true, true
+	without(a, "suggest", "isLiked", "show", "shows")
+	return a
+}
+
+// A new query starts in All, each tab searches the same query, and search
+// navigation and playback work when the results are videos.
+func TestExtendedSearchTabs(t *testing.T) {
+	a := extendedSearchApp()
+	ch := posts(a)
+	asked := make(chan searchRequest, 8)
+	fake(a).search = func(q string, kind music.SearchKind, offset int) (*music.SearchResult, error) {
+		asked <- searchRequest{q, kind, offset}
+		if kind == music.SearchVideos {
+			return &music.SearchResult{Tracks: []music.Track{song("video", "Northern Lights live")}}, nil
+		}
+		return &music.SearchResult{}, nil
+	}
+	tt := ui.NewTester(a.view, 880, 800)
+	tt.Frame()
+	if err := tt.Click(T("Search")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("Northern Lights")
+	tt.Key(0, ui.KeyEnter)
+	if got := wait(t, asked, "All search"); got != (searchRequest{"Northern Lights", music.SearchAll, 0}) {
+		t.Fatalf("searched %+v", got)
+	}
+	runPost(t, ch)
+	tt.Frame()
+	for _, tab := range []struct {
+		label string
+		kind  music.SearchKind
+	}{
+		{"Songs", music.SearchTracks},
+		{"Albums", music.SearchAlbums},
+		{"Artists", music.SearchArtists},
+		{"Playlists", music.SearchPlaylists},
+		{"Videos", music.SearchVideos},
+	} {
+		if err := tt.Click(T(tab.label)); err != nil {
+			t.Fatal(err)
+		}
+		if got := wait(t, asked, tab.label); got != (searchRequest{"Northern Lights", tab.kind, 0}) {
+			t.Fatalf("searched %+v", got)
+		}
+		runPost(t, ch)
+		tt.Frame()
+	}
+	if err := tt.Click("Northern Lights live"); err != nil {
+		t.Fatal(err)
+	}
+	if q := a.pl.Queue(); len(q) != 1 || q[0].ID != "video" {
+		t.Fatalf("playing queue %+v", q)
+	}
+	if err := tt.Click(T("All")); err != nil {
+		t.Fatal(err)
+	}
+	if a.route.Peek().kind != music.SearchAll {
+		t.Fatalf("All opened %+v", a.route.Peek())
+	}
+	if err := tt.Click(T("Videos")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyBack)
+	if a.route.Peek().page != pageHome {
+		t.Fatalf("back opened %+v", a.route.Peek())
+	}
+	tt.Key(0, ui.KeyForward)
+	if a.route.Peek().kind != music.SearchVideos {
+		t.Fatalf("forward opened %+v", a.route.Peek())
+	}
+	a.search("Northern Lights")
+	if got := wait(t, asked, "video search again"); got != (searchRequest{"Northern Lights", music.SearchVideos, 0}) {
+		t.Fatalf("searched %+v", got)
+	}
+	runPost(t, ch)
+	a.search("Paper Boats")
+	if got := wait(t, asked, "new All search"); got != (searchRequest{"Paper Boats", music.SearchAll, 0}) {
+		t.Fatalf("searched %+v", got)
+	}
+	runPost(t, ch)
+}
+
+// A source that offers All can still search for podcasts when it can open them.
+func TestExtendedSearchPodcasts(t *testing.T) {
+	a := newTestApp()
+	fake(a).caps["searchAll"] = true
+	without(a, "shows") // Leave the search tab as the only Podcasts control.
+	asked := fakeSearch(a)
+	a.search("Night Radio")
+	if got := wait(t, asked, "All search"); got.kind != music.SearchAll {
+		t.Fatalf("searched %+v", got)
+	}
+	tt := ui.NewTester(a.view, 880, 800)
+	tt.Frame()
+	if err := tt.Click(T("Podcasts")); err != nil {
+		t.Fatal(err)
+	}
+	if got := wait(t, asked, "podcast search"); got != (searchRequest{"Night Radio", music.SearchShows, 0}) {
+		t.Fatalf("searched %+v", got)
+	}
+}
+
+// All shows every mixed result, shares headings between adjacent runs, and
+// opens cards beyond the first grid row with Back returning to the results.
+func TestSearchAllMixedResults(t *testing.T) {
+	a := extendedSearchApp()
+	r := route{page: pageSearch, src: "fake", query: "Northern Lights", kind: music.SearchAll}
+	var tracks []music.Track
+	for i := 1; i <= 7; i++ {
+		tracks = append(tracks, song(fmt.Sprintf("song-%d", i), fmt.Sprintf("Recording %d", i)))
+	}
+	album := music.Album{ID: "album", Name: "Polar Night"}
+	artist := music.Artist{ID: "artist", Name: "The Polar Lights"}
+	var lists []music.Playlist
+	for i := 1; i <= 9; i++ {
+		lists = append(lists, music.Playlist{ID: fmt.Sprintf("list-%d", i), Name: fmt.Sprintf("Northern mix %d", i)})
+	}
+	a.searches[r] = &searchData{
+		res: music.SearchResult{Sections: []music.Section{
+			{Title: "Top matches", Tracks: tracks, Albums: []music.Album{album}},
+			{Title: "Top matches", Artists: []music.Artist{artist}},
+			{Title: "Listener playlists", Playlists: lists},
+		}},
+		page: paged{loaded: true},
+	}
+	a.albums[album.ID] = &albumData{album: &music.AlbumPage{Album: album}}
+	a.artists[artist.ID] = &artistData{page: &music.ArtistPage{Artist: artist}}
+	a.playlists[lists[8].ID] = &lists[8]
+	a.open(r)
+	tt := ui.NewTester(a.view, 1200, 1600)
+	settled(tt)
+	headings := 0
+	for _, text := range tt.Texts() {
+		if text == "Top matches" {
+			headings++
+		}
+	}
+	if headings != 1 {
+		t.Fatalf("adjacent runs have %d headings", headings)
+	}
+	lastY := float32(0)
+	for _, name := range []string{"Recording 7", album.Name, artist.Name, lists[8].Name} {
+		box, ok := tt.Find(name)
+		if !ok || box.Y <= lastY {
+			t.Fatalf("%q missing or out of order at %v", name, box)
+		}
+		lastY = box.Y
+	}
+	for _, entry := range []struct {
+		name string
+		page pageKind
+		id   string
+	}{
+		{album.Name, pageAlbum, album.ID},
+		{artist.Name, pageArtist, artist.ID},
+		{lists[8].Name, pagePlaylist, lists[8].ID},
+	} {
+		if err := tt.Click(entry.name); err != nil {
+			t.Fatal(err)
+		}
+		if got := a.route.Peek(); got.page != entry.page || got.id != entry.id || got.src != r.src {
+			t.Fatalf("%q opened %+v", entry.name, got)
+		}
+		tt.Key(0, ui.KeyBack)
+		settled(tt)
+		if a.route.Peek() != r {
+			t.Fatalf("back opened %+v", a.route.Peek())
+		}
+	}
+}
+
+// An All continuation starts at the count of individual results, retries at
+// the same offset, and stops if a later page claims more but has no results.
+func TestSearchAllPaginationRetry(t *testing.T) {
+	a := extendedSearchApp()
+	ch := posts(a)
+	asked := make(chan searchRequest, 8)
+	var tracks []music.Track
+	for i := range 24 {
+		tracks = append(tracks, song(fmt.Sprint(i), fmt.Sprintf("Recording %d", i+1)))
+	}
+	r := route{page: pageSearch, src: "fake", query: "Northern Lights", kind: music.SearchAll}
+	first := music.SearchResult{Sections: []music.Section{{
+		Title: "Recordings", Tracks: tracks,
+		Albums:    []music.Album{{ID: "album", Name: "Polar Night"}},
+		Playlists: []music.Playlist{{ID: "playlist", Name: "Northern mix", Tracks: tracks[:2]}},
+	}}, More: true}
+	a.searches[r] = &searchData{res: first, page: paged{loaded: true, more: true}}
+	failed := false
+	fake(a).search = func(q string, kind music.SearchKind, offset int) (*music.SearchResult, error) {
+		asked <- searchRequest{q, kind, offset}
+		if offset == 27 {
+			return &music.SearchResult{More: true}, nil
+		}
+		if !failed {
+			failed = true
+			return nil, errors.New("offline")
+		}
+		return &music.SearchResult{Sections: []music.Section{{Title: "More recordings", Tracks: []music.Track{song("another", "Harbor Session")}}}, More: true}, nil
+	}
+	a.open(r)
+	tt := ui.NewTester(a.view, 880, 650)
+	settled(tt)
+	bottom := func() {
+		tt.Scroll(ui.Point{X: 650, Y: 400}, 0, 100000)
+		settled(tt)
+	}
+	bottom()
+	want := searchRequest{r.query, music.SearchAll, 26}
+	if got := wait(t, asked, "mixed continuation"); got != want {
+		t.Fatalf("continuation was %+v", got)
+	}
+	runPost(t, ch)
+	settled(tt)
+	if err := tt.Click(T("Retry")); err != nil {
+		t.Fatal(err)
+	}
+	if got := wait(t, asked, "mixed retry"); got != want {
+		t.Fatalf("retry was %+v", got)
+	}
+	runPost(t, ch)
+	bottom()
+	want.offset++
+	if got := wait(t, asked, "continuation after retry"); got != want {
+		t.Fatalf("continuation after retry was %+v", got)
+	}
+	runPost(t, ch)
+	bottom()
+	if d := a.searches[r]; d.page.more || d.page.err != "" || d.res.Len() != 27 {
+		t.Fatalf("empty continuation left %+v with %d results", d.page, d.res.Len())
+	}
+	if err := tt.Click("Harbor Session"); err != nil {
+		t.Fatal(err)
+	}
+	if q := a.pl.Queue(); len(q) != 1 || q[0].ID != "another" {
+		t.Fatalf("playing queue %+v", q)
+	}
+}
+
+// A successful empty All response reaches the empty state even if the source
+// includes section headings and advertises another page.
+func TestSearchAllEmpty(t *testing.T) {
+	a := extendedSearchApp()
+	ch := posts(a)
+	fake(a).search = func(string, music.SearchKind, int) (*music.SearchResult, error) {
+		return &music.SearchResult{Sections: []music.Section{{Title: "Empty section"}}, More: true}, nil
+	}
+	a.search("missing")
+	runPost(t, ch)
+	tt := ui.NewTester(a.view, 880, 650)
+	settled(tt)
+	if _, ok := tt.Find(T("Nothing found")); !ok {
+		t.Fatal("an empty response did not show the empty state")
+	}
+	if a.searches[a.route.Peek()].page.more {
+		t.Fatal("an empty response kept paging")
+	}
+}
+
 // A search before, from the empty field's popup, searches again, clicked
 // or chosen with the arrows; it was lost when its option was keyed anew.
 func TestSearchHistoryChoice(t *testing.T) {
@@ -643,6 +907,48 @@ func TestCatalogFrames(t *testing.T) {
 				name += "-dark"
 			}
 			saveFrame(t, dir, "catalog-"+name+".png", tt.Image())
+		}
+	}
+}
+
+// With MM_FRAMES set, saves All and Videos at wide and minimum window widths.
+func TestExtendedSearchFrames(t *testing.T) {
+	dir := framesDir(t)
+	for _, width := range []int{880, 1200} {
+		for _, dark := range []bool{false, true} {
+			a := extendedSearchApp()
+			tracks := framesTracks(a)
+			artist := tracks[0].Artists[0]
+			artist.ImageURL = tracks[0].Album.ImageURL
+			videos := []music.Track{tracks[0], tracks[3]}
+			videos[0].Name += " (Live at the Harbor)"
+			videos[1].Name += " (Official Video)"
+			r := route{page: pageSearch, src: "fake", query: "The Polar Lights", kind: music.SearchAll}
+			a.searches[r] = &searchData{res: music.SearchResult{Sections: []music.Section{
+				{Title: "Top result", Tracks: tracks[:1]},
+				{Title: "Top result", Artists: []music.Artist{artist}},
+				{Title: "Songs", Tracks: tracks[1:4]},
+				{Title: "Albums", Albums: []music.Album{tracks[0].Album}},
+				{Title: "Videos", Tracks: videos},
+				{Title: "Playlists", Playlists: []music.Playlist{{ID: "mix", Name: "Indie after dark", ImageURL: tracks[2].Album.ImageURL}}},
+			}}, page: paged{loaded: true}}
+			videoRoute := r
+			videoRoute.kind = music.SearchVideos
+			a.searches[videoRoute] = &searchData{res: music.SearchResult{Tracks: videos}, page: paged{loaded: true}}
+			a.open(r)
+			tt := ui.NewTester(a.view, float32(width), 800)
+			tt.SetDark(dark)
+			settled(tt)
+			name := fmt.Sprintf("catalog-search-%d", width)
+			if dark {
+				name += "-dark"
+			}
+			saveFrame(t, dir, name+"-all.png", tt.Image())
+			if err := tt.Click(T("Videos")); err != nil {
+				t.Fatal(err)
+			}
+			settled(tt)
+			saveFrame(t, dir, name+"-videos.png", tt.Image())
 		}
 	}
 }

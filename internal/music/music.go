@@ -101,16 +101,19 @@ type Account struct {
 type SearchKind string
 
 const (
+	SearchAll       SearchKind = "all"
 	SearchTracks    SearchKind = "tracks"
+	SearchVideos    SearchKind = "videos"
 	SearchAlbums    SearchKind = "albums"
 	SearchArtists   SearchKind = "artists"
 	SearchPlaylists SearchKind = "playlists"
 	SearchShows     SearchKind = "shows"
 )
 
-// SearchResult is a page of what a search found; only the kind searched for
-// is filled in.
+// SearchResult is a page of what a search found. All returns ordered sections,
+// Videos returns tracks, and other searches fill the field for their kind.
 type SearchResult struct {
+	Sections  []Section  `json:"sections,omitempty"`
 	Tracks    []Track    `json:"tracks,omitempty"`
 	Albums    []Album    `json:"albums,omitempty"`
 	Artists   []Artist   `json:"artists,omitempty"`
@@ -121,7 +124,11 @@ type SearchResult struct {
 
 // Len is how many things the page holds.
 func (r *SearchResult) Len() int {
-	return len(r.Tracks) + len(r.Albums) + len(r.Artists) + len(r.Playlists) + len(r.Shows)
+	n := len(r.Tracks) + len(r.Albums) + len(r.Artists) + len(r.Playlists) + len(r.Shows)
+	for i := range r.Sections {
+		n += r.Sections[i].Len()
+	}
+	return n
 }
 
 // Page is a page of tracks.
@@ -219,6 +226,11 @@ type Section struct {
 	// Subtitle follows the count of songs on that page, such as "Picked for
 	// your taste, new every day at 6:00".
 	Subtitle string `json:"subtitle,omitempty"`
+}
+
+// Len is how many results the section lists.
+func (s *Section) Len() int {
+	return len(s.Tracks) + len(s.Albums) + len(s.Artists) + len(s.Playlists) + len(s.Shows) + len(s.Stations) + len(s.Links)
 }
 
 // Link opens another Browse page.

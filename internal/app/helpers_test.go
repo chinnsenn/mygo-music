@@ -63,7 +63,7 @@ func TestMain(m *testing.M) {
 
 // fakeSource is a music.Source that does what its tests set, and answers
 // ErrUnsupported to the rest. Can says true of what's in caps, which
-// newFakeSource fills with everything; a test deletes what it wants hidden.
+// newFakeSource fills with baseline capabilities; tests adjust it as needed.
 type fakeSource struct {
 	info music.Info
 	caps map[string]bool
@@ -113,6 +113,8 @@ func newFakeSource(id string) *fakeSource {
 	for _, name := range capabilities {
 		s.caps[name] = true
 	}
+	delete(s.caps, "searchAll")
+	delete(s.caps, "searchVideos")
 	return s
 }
 
