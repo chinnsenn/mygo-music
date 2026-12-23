@@ -15,8 +15,12 @@ export default ({ command }: { command: string }) => ({
   macos: {
     icon: "icon/AppIcon.icon",
     minimumSystemVersion: "13.0",
-    signingIdentity: "Developer ID Application: xinyu zeng (GJE9R5VE87)",
-    notarize: { keychainProfile: "notary" },
+    ...(command !== "build" || process.env.MYGO_MUSIC_RELEASE === "1"
+      ? {
+          signingIdentity: "Developer ID Application: xinyu zeng (GJE9R5VE87)",
+          notarize: { keychainProfile: "notary" },
+        }
+      : {}),
   },
   linux: {
     comment: "A music player for your files and more",

@@ -23,6 +23,11 @@ go tool mygo build   # package into build/
 go test ./internal/...
 ```
 
+Local macOS builds use ad hoc signing and skip notarization. The release workflow
+sets `MYGO_MUSIC_RELEASE=1` to enable Developer ID signing and notarization. That
+mode requires the Developer ID Application identity and the `notary` keychain
+profile. See [Releasing](RELEASING.md).
+
 ## Coding agents
 
 Ask Claude Code, Codex, Cursor or any agent that speaks [MCP](https://modelcontextprotocol.io) to put something on while you work, play a song next, tell you about the song playing, or make a playlist. **Settings > Coding Agents** adds MyGo Music to Claude Code, Codex, Cursor and VS Code with a click, and shows which agents are connected and what they did lately. Turned off there, agents can do nothing.
