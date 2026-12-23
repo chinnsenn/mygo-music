@@ -200,7 +200,7 @@ type app struct {
 	captions  captionState    // the episode playing's captions, and the model they take
 	agents    agentState      // the coding agents connected, and what they did
 	installer pluginInstaller // installing and updating plugins
-	// agentSetups are which coding agents have MyGo Music, for the settings.
+	// agentSetups are which coding agents have Versebay, for the settings.
 	agentSetups     agentSetups
 	community       communityState // the plugins others made, for the Plugins page
 	lyricSearch     *lyricSearchController
@@ -296,11 +296,9 @@ type app struct {
 
 	settings    settings
 	settingsRev *ui.Signal[int]
-	updaterRev  *ui.Signal[int]
 	localRev    *ui.Signal[int]
 	settingsWin *mygo.Window
 	cacheUsed   *ui.Signal[int64] // the bytes the song cache takes, -1 until measured
-	updates     bool              // the update plugin is used (useUpdater)
 
 	likesQueued bool // askLikes is scheduled for the current frame
 
@@ -355,7 +353,6 @@ func newApp() *app {
 		lyricSearchOpen: ui.NewSignal(false),
 		lyricSearchRev:  ui.NewSignal(0),
 		lyricTiming:     ui.NewSignal[*lyricTimingSession](nil),
-		updaterRev:      ui.NewSignal(0),
 		localRev:        ui.NewSignal(0),
 		cacheUsed:       ui.NewSignal(int64(-1)),
 	}
@@ -411,11 +408,27 @@ func (a *app) showMain() {
 	}
 }
 
+// These match the name and slug in mygo.config.ts, including the suffixes
+// MyGo adds to its development builds.
+const (
+	appName = "Versebay"
+	appSlug = "versebay"
+)
+
+// setAppName gives unpackaged executables the same identity as packaged ones.
+func setAppName() {
+	name := appName
+	if mygo.IsDev() {
+		name += " Dev"
+	}
+	mygo.App.SetName(name)
+}
+
 // userDataDir is where the app keeps what's the listener's.
 func userDataDir(sub string) string {
 	dir, err := mygo.App.Path(mygo.PathUserData)
 	if err != nil {
-		dir = filepath.Join(os.TempDir(), "mygo-music")
+		dir = filepath.Join(os.TempDir(), linkScheme)
 	}
 	return filepath.Join(dir, sub)
 }
@@ -527,14 +540,17 @@ func Run() error {
 	if os.Getenv("GOMEMLIMIT") == "" {
 		debug.SetMemoryLimit(160 << 20)
 	}
+	setAppName()
 	// Opening the app again shows the running one's window: Linux and
 	// Windows would start another, with a second tray icon. Asked before
 	// anything else, so the second one touches no data on its way out.
 	if !mygo.App.RequestSingleInstanceLock() {
 		return nil
 	}
+	if err := migrateLegacyData(); err != nil {
+		return err
+	}
 	a := newApp()
-	a.useUpdater(i18n.Resolve(loadSettings().Language, systemLanguages()))
 	mygo.App.WhenReady(func() {
 		a.settings = loadSettings()
 		a.settings.applyAppearance()

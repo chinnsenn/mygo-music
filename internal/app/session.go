@@ -1,3 +1,8 @@
+// [INPUT]: A player's queue, position and the availability of its local catalog.
+// [OUTPUT]: Saved playback and a paused restore, waiting for a cold local scan when needed.
+// [POS]: Startup and periodic playback-session persistence.
+// [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+
 package app
 
 import (
@@ -8,6 +13,8 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"mygo-music/internal/local"
+	"mygo-music/internal/music"
 	"mygo-music/internal/player"
 )
 
@@ -68,13 +75,28 @@ var sessionAfter = func(d time.Duration, fn func()) {
 	time.AfterFunc(d, func() { mygo.RunOnMain(fn) })
 }
 
-// restoreSession picks up playback where it was left, paused, and the station
-// it played, whose source goes on with it.
-func (a *app) restoreSession() {
+// sessionCurrent identifies the saved track in play order, including shuffle.
+func sessionCurrent(s player.Session) *music.Track {
+	if len(s.Order) != len(s.Queue) || s.At < 0 || s.At >= len(s.Order) {
+		return nil
+	}
+	i := s.Order[s.At]
+	if i < 0 || i >= len(s.Queue) {
+		return nil
+	}
+	return &s.Queue[i]
+}
+
+// restoreSession picks up playback paused, with its station if there was one.
+// A cold local catalog defers only a session left on a local track.
+func (a *app) restoreSession(waitForLocalScan bool) {
 	if a.restored {
 		return
 	}
 	a.restored = true
+	if len(a.pl.Queue()) > 0 {
+		return // the listener already chose what to play
+	}
 	path, err := sessionPath()
 	if err != nil {
 		return
@@ -85,6 +107,10 @@ func (a *app) restoreSession() {
 	}
 	var s player.Session
 	if json.Unmarshal(b, &s) != nil {
+		return
+	}
+	if cur := sessionCurrent(s); waitForLocalScan && cur != nil && cur.Source == local.ID {
+		a.restored = false
 		return
 	}
 	a.savedSession = string(b)

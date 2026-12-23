@@ -162,7 +162,7 @@ func agentSocket() string {
 		return path
 	}
 	sum := sha256.Sum256([]byte(dir))
-	return filepath.Join(os.TempDir(), "mygo-music-"+hex.EncodeToString(sum[:6])+".sock")
+	return filepath.Join(os.TempDir(), appSlug+"-"+hex.EncodeToString(sum[:6])+".sock")
 }
 
 // agentCommand is how an agent starts the bridge: the app's executable, with
@@ -184,10 +184,11 @@ func agentCommand() (string, []string) {
 // ServeMCP serves a coding agent on stdin and stdout, as `<app> mcp`: the
 // agent's tool calls go on to the app, which starts if it isn't running.
 func ServeMCP() error {
-	log.SetPrefix("mygo-music mcp: ")
+	setAppName()
+	log.SetPrefix(agentServerName + " mcp: ")
 	if fi, err := os.Stdin.Stat(); err == nil && fi.Mode()&os.ModeCharDevice != 0 {
 		exe, args := agentCommand()
-		fmt.Fprintf(os.Stderr, "This is MyGo Music's MCP server, for coding agents: it speaks MCP on stdin and stdout.\nAdd it to an agent rather than running it here, as with:\n\n  claude mcp add mygo-music -- %s\n\n", shellQuote(exe, args))
+		fmt.Fprintf(os.Stderr, "Versebay's MCP server speaks MCP on stdin and stdout. To add it to Claude Code, run\n\n  claude mcp add %s -- %s\n\n", agentServerName, shellQuote(exe, args))
 	}
 	b := &mcp.Bridge{
 		Dial: func() (io.ReadWriteCloser, error) {
@@ -195,7 +196,7 @@ func ServeMCP() error {
 		},
 		Launch:      launchApp,
 		Wait:        30 * time.Second,
-		Unreachable: "Couldn't reach MyGo Music. Open it, and check that it's up to date.",
+		Unreachable: "Couldn't reach Versebay. Open it and try again.",
 	}
 	return b.Serve(context.Background(), agentServerDesc(), struct {
 		io.Reader

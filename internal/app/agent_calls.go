@@ -71,7 +71,7 @@ func (a *app) agentCall(ctx context.Context, s *mcp.Session, name string, args j
 		return nil, err
 	}
 	if !on {
-		return nil, errors.New("Coding agents are turned off in MyGo Music. The user can turn them on in its Settings, under Coding Agents.")
+		return nil, errors.New("Coding agents are turned off in Versebay. The user can turn them on in its Settings, under Coding Agents.")
 	}
 	call := agentCalls[name]
 	if call == nil {
@@ -153,12 +153,12 @@ func sourceError(lib *library, err error) error {
 	reason := music.Reason(err)
 	switch {
 	case errors.Is(err, music.ErrSignIn):
-		return fmt.Errorf("%s needs the user to sign in first, from the account menu at the top of MyGo Music's sidebar", name)
+		return fmt.Errorf("%s needs the user to sign in first, from the account menu at the top of Versebay's sidebar", name)
 	case errors.Is(err, music.ErrSetup):
 		if reason != "" {
-			return fmt.Errorf("%s needs setting up first, on MyGo Music's Plugins page: %s", name, reason)
+			return fmt.Errorf("%s needs setting up first, on Versebay's Plugins page: %s", name, reason)
 		}
-		return fmt.Errorf("%s needs setting up first, on MyGo Music's Plugins page", name)
+		return fmt.Errorf("%s needs setting up first, on Versebay's Plugins page", name)
 	case errors.Is(err, music.ErrUnsupported):
 		return fmt.Errorf("%s can't do that", name)
 	case errors.Is(err, music.ErrUnavailable):
@@ -213,10 +213,10 @@ func (a *app) parseRef(s string) (ref, *library, error) {
 	}
 	if lib == nil {
 		src, _, _ := strings.Cut(rest, ":")
-		return ref{}, nil, fmt.Errorf("no source %q in MyGo Music: list_sources lists them", src)
+		return ref{}, nil, fmt.Errorf("no source %q in Versebay: list_sources lists them", src)
 	}
 	if !slices.Contains(a.libs, lib) {
-		return ref{}, nil, fmt.Errorf("%s is turned off in MyGo Music", lib.name())
+		return ref{}, nil, fmt.Errorf("%s is turned off in Versebay", lib.name())
 	}
 	return ref{kind, lib.id, rest[len(lib.id)+1:]}, lib, nil
 }
@@ -392,7 +392,7 @@ func (a *app) agentLib(id string) (*library, error) {
 	for _, lib := range a.libs {
 		ids = append(ids, lib.id)
 	}
-	return nil, fmt.Errorf("no source %q is on in MyGo Music; there are: %s", id, strings.Join(ids, ", "))
+	return nil, fmt.Errorf("no source %q is on in Versebay; there are: %s", id, strings.Join(ids, ", "))
 }
 
 func (c *agentCall) lib(id string) (lib *library, err error) {
@@ -443,7 +443,7 @@ func (c *agentCall) searchable(source string) ([]*library, error) {
 			}
 		}
 		if len(libs) == 0 {
-			err = errors.New("no source in MyGo Music can search")
+			err = errors.New("no source in Versebay can search")
 		}
 	})
 	return libs, err
@@ -1942,5 +1942,5 @@ func (c *agentCall) showApp(args json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return "MyGo Music is in front.", nil
+	return "Versebay is in front.", nil
 }

@@ -5,7 +5,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/glass"
@@ -241,13 +240,12 @@ func (a *app) settingsView() {
 
 		ui.Box().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 			type contentKey struct {
-				page       string
-				query      string
-				lang       string
-				libsRev    int
-				cacheUsed  int64
-				capRev     int
-				updaterRev int
+				page      string
+				query     string
+				lang      string
+				libsRev   int
+				cacheUsed int64
+				capRev    int
 			}
 			ck := ui.NewMemo(func() contentKey {
 				capRev := 0
@@ -255,13 +253,12 @@ func (a *app) settingsView() {
 					capRev = a.captions.rev.Get()
 				}
 				return contentKey{
-					page:       a.settingsPage.Get(),
-					query:      queryMemo.Get(),
-					lang:       langMemo.Get(),
-					libsRev:    a.libsRev.Get(),
-					cacheUsed:  a.cacheUsed.Get(),
-					capRev:     capRev,
-					updaterRev: a.updaterRev.Get(),
+					page:      a.settingsPage.Get(),
+					query:     queryMemo.Get(),
+					lang:      langMemo.Get(),
+					libsRev:   a.libsRev.Get(),
+					cacheUsed: a.cacheUsed.Get(),
+					capRev:    capRev,
 				}
 			})
 			ui.DynamicOn(ck.Get, func(k contentKey) {
@@ -699,31 +696,6 @@ func (a *app) settingsSections(p palette) []settingsSection {
 		}
 	})
 
-	if a.updates {
-		add("updates", T("Updates"), iconRefresh, func(row settingsRow, block settingsBlock) {
-			desc := T("Check for a new version once a day")
-			if t := lastUpdateCheck(); !t.IsZero() {
-				desc = Tf("Check for a new version once a day. Last checked: %s", i18n.Ago(t, time.Now()))
-			}
-			row(T("Check for Updates Automatically"), desc, func() {
-				settingsSwitch("update-checks", T("Check for Updates Automatically"),
-					func() bool { a.updaterRev.Get(); return updateChecks() },
-					nil,
-					func(v bool) { setUpdateChecks(v); bump(a.updaterRev) })
-			})
-			row(T("Download and Install Automatically"), T("Download new versions in the background, to take effect the next time the app opens"), func() {
-				settingsSwitch("update-downloads", T("Download and Install Automatically"),
-					func() bool { a.updaterRev.Get(); return updateDownloads() },
-					func() bool { a.updaterRev.Get(); return !updateChecks() },
-					func(v bool) { setUpdateDownloads(v); bump(a.updaterRev) })
-			})
-			row(Tf("Current Version %s", mygo.App.Version()), "", func() {
-				ui.Button(T("Check for Updates")).Key("check-updates").OnClick(func() {
-					checkForUpdates()
-				})
-			})
-		})
-	}
 	return sections
 }
 

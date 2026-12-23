@@ -19,7 +19,7 @@ import (
 // Plugins install from GitHub repositories, and update from where they came, or
 // from a folder or zip on this machine. A link on the web installs one too:
 //
-//	mygo-music://install-plugin?repo=owner/repo
+//	versebay://install-plugin?repo=owner/repo
 //
 // which opens the Plugins page and asks about it there, as one chosen from the
 // + menu by its heading, or the community's list on it, is asked about. Nothing installs without the
@@ -29,9 +29,9 @@ import (
 // development app's is its own, which leaves the installed app's links to it.
 var linkScheme = func() string {
 	if mygo.IsDev() {
-		return "mygo-music-dev"
+		return appSlug + "-dev"
 	}
-	return "mygo-music"
+	return appSlug
 }()
 
 // These reach GitHub, and the disk; tests replace them.
@@ -88,12 +88,12 @@ const pluginCheckEvery = 24 * time.Hour
 type pluginInstaller struct {
 	// open is whether the dialog shows: asking for a repository, with github,
 	// or about a plugin on its way, or what went wrong with one.
-	open   *ui.Signal[bool]
-	github bool
-	repo   *ui.Signal[string] // what's written in the field
-	busy   bool               // one's downloading
-	err    string             // what went wrong last
-	pending *plugin.Pending   // one downloaded, for the listener to allow
+	open      *ui.Signal[bool]
+	github    bool
+	repo      *ui.Signal[string] // what's written in the field
+	busy      bool               // one's downloading
+	err       string             // what went wrong last
+	pending   *plugin.Pending    // one downloaded, for the listener to allow
 	updating  map[string]bool
 	updateErr map[string]string // what went wrong updating a plugin, by ID
 	// checked is what checking a plugin for a new version came to, when the
@@ -177,7 +177,7 @@ func (a *app) openLink(raw string) {
 	if err != nil || !strings.EqualFold(u.Scheme, linkScheme) {
 		return
 	}
-	// mygo-music://install-plugin, or mygo-music:install-plugin.
+	// versebay://install-plugin, or versebay:install-plugin.
 	action := u.Host
 	if action == "" {
 		action = u.Opaque + u.Path
@@ -246,7 +246,7 @@ func installError(err error) string {
 		return T("There's no such public repository on GitHub")
 	}
 	if needs, ok := errors.AsType[*plugin.NeedsNewerApp](err); ok {
-		return Tf("%s needs MyGo Music %s or later. Update MyGo Music first.", needs.Plugin, needs.Version)
+		return Tf("%s needs Versebay %s or later.", needs.Plugin, needs.Version)
 	}
 	return err.Error()
 }
@@ -477,8 +477,8 @@ func (a *app) checkPluginUpdate(lib *library) {
 	}()
 }
 
-// updatePlugin installs the new version of a plugin. One that asks for more than
-// the listener allowed asks them again, first.
+// updatePlugin installs the new version of a plugin. A new ID or additional
+// permissions require the listener to confirm the installation.
 func (a *app) updatePlugin(lib *library) {
 	p := pluginOf(lib)
 	if p == nil {
@@ -515,7 +515,7 @@ func (a *app) updatePlugin(lib *library) {
 		} else {
 			pending, err = fetchPlugin(o.Repo, pluginsDir())
 		}
-		if err == nil && asksForMore(had, pending.Manifest.Permissions) {
+		if err == nil && (pending.Manifest.ID != id || asksForMore(had, pending.Manifest.Permissions)) {
 			a.post(func() {
 				delete(in.updating, id)
 				a.cancelInstall()

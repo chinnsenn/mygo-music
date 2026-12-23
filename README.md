@@ -1,6 +1,13 @@
-# MyGo Music
+# Versebay
 
-A native desktop music player written in Go with [MyGo](https://github.com/egoist/mygo), no WebView. It plays your local files out of the box, and everything else comes from plugins.
+Versebay is chinnsenn's independent fork of MyGo Music, a native desktop music player written in Go with MyGo and built without a WebView. It plays local files out of the box. Plugins add streaming services and other music sources. [Upstream MyGo Music](https://github.com/egoist/mygo-music) · [MyGo framework](https://github.com/egoist/mygo)
+
+## What's different in this fork
+
+- Turn on **Settings › Experiments › Cross-Source Lyrics** to find timed lyrics when a song's source has none. Choose the order in which the app tries NetEase Cloud Music, QQ Music and Kugou, or use **Search Lyrics…** to preview and save a match.
+- With [Adjust Lyric Timing…](#lyric-timing), drag the lyrics or tap a line to adjust their timing without moving playback. Adjustments are saved for each song and lyric version.
+- On macOS, turn on **Settings › Notch Player › Show Scrolling Lyrics** to see the current and next lyric lines. The lyrics move with the cover and spectrum meter as the player opens and closes.
+- Plugins can add an **All** tab for mixed search results and a **Videos** tab for results that play as audio. YTM Go (`ytm-go`), the YouTube Music plugin, supports both. [YTM Go repository](https://github.com/chinnsenn/mygo-music-youtube-music)
 
 ## Features
 
@@ -23,31 +30,36 @@ go tool mygo build   # package into build/
 go test ./internal/...
 ```
 
-Local macOS builds use ad hoc signing and skip notarization. The release workflow
-sets `MYGO_MUSIC_RELEASE=1` to enable Developer ID signing and notarization. That
-mode requires the Developer ID Application identity and the `notary` keychain
-profile. See [Releasing](RELEASING.md).
+macOS builds use ad hoc signing and skip notarization. Versebay releases are installed manually. See the release packaging instructions for `chinnsenn/mygo-music`. [Releasing](RELEASING.md)
+
+## Moving from MyGo Music
+
+On first launch, Versebay copies settings, the local library, playback position and queue, and saved lyric choices and offsets from MyGo Music when that data is available. Versebay and Versebay Dev import from their corresponding MyGo Music editions and store their data separately.
+
+Plugin binaries, sign-ins and permission grants stay with MyGo Music. Reinstall plugins, sign in again and approve their permissions in Versebay. The original data stays in place. If a file operation prevents the import, startup reports the error and retries on the next launch.
+
+On macOS, `scripts/reset.sh` clears Versebay Dev data and prevents another import. Use `scripts/reset.sh --release` for Versebay. Add `--songs` to remove cached songs as well.
 
 ## Coding agents
 
-Ask Claude Code, Codex, Cursor or any agent that speaks [MCP](https://modelcontextprotocol.io) to put something on while you work, play a song next, tell you about the song playing, or make a playlist. **Settings > Coding Agents** adds MyGo Music to Claude Code, Codex, Cursor and VS Code with a click, and shows which agents are connected and what they did lately. Turned off there, agents can do nothing.
+Ask Claude Code, Codex, Cursor or any MCP agent to put something on while you work, play a song next, tell you about the song playing, or make a playlist. **Settings › Coding Agents** adds Versebay to Claude Code, Codex, Cursor and VS Code with a click, and shows which agents are connected and what they did lately. Turn off access in the same settings page. [Model Context Protocol](https://modelcontextprotocol.io)
 
-The server is the app's own executable, run with `mcp`. To add it by hand:
+To add the `versebay` server by hand, run the app's executable with `mcp`.
 
 ```bash
-claude mcp add --scope user mygo-music -- "/Applications/MyGo Music.app/Contents/MacOS/MyGo Music" mcp
-codex mcp add mygo-music -- "/Applications/MyGo Music.app/Contents/MacOS/MyGo Music" mcp
+claude mcp add --scope user versebay -- "/Applications/Versebay.app/Contents/MacOS/Versebay" mcp
+codex mcp add versebay -- "/Applications/Versebay.app/Contents/MacOS/Versebay" mcp
 ```
 
 ```json
 {
   "mcpServers": {
-    "mygo-music": { "command": "/Applications/MyGo Music.app/Contents/MacOS/MyGo Music", "args": ["mcp"] }
+    "versebay": { "command": "/Applications/Versebay.app/Contents/MacOS/Versebay", "args": ["mcp"] }
   }
 }
 ```
 
-For Claude Code to use it without asking each time, allow `mcp__mygo-music` in `/permissions`. On Windows and Linux, the command is the path of the app's executable, or of the AppImage. The command speaks MCP on stdio and answers the agent at once; its first call opens the app in the background if it isn't running, and goes to it over a socket in the app's data folder that only you can reach.
+For Claude Code to use it without asking each time, allow `mcp__versebay` in `/permissions`. On Windows and Linux, use the path to the app's executable. The command speaks MCP on stdio. Its first call opens the app in the background if needed and connects to it over a local socket.
 
 | Tool | |
 | --- | --- |
@@ -64,7 +76,7 @@ For Claude Code to use it without asking each time, allow `mcp__mygo-music` in `
 | `list_sources` | the sources, who's signed in, what each can do |
 | `show_app` | brings the window up, on Now Playing, its lyrics or the queue |
 
-What they find comes with refs, as `track:local:42` or `playlist:netease:123`, which the others take. There are prompts too, which agents that show them offer as slash commands, as `/mcp__mygo-music__vibe` in Claude Code: `vibe` puts on music that suits the work at hand, `make_playlist` builds a playlist around a theme, and `whats_playing` tells you about the song playing.
+What they find comes with refs, as `track:local:42` or `playlist:netease:123`, which the others take. There are prompts too, which agents that show them offer as slash commands, as `/mcp__versebay__vibe` in Claude Code: `vibe` puts on music that suits the work at hand, `make_playlist` builds a playlist around a theme, and `whats_playing` tells you about the song playing.
 
 ## Lyric timing
 
@@ -76,16 +88,13 @@ You can also right-click a lyric and choose **Align This Line to Now** (此刻�
 
 ## Podcast captions
 
-Episodes are written down on the device as they play, with [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) and Qwen3-ASR, which the app downloads when the listener asks for them. The libraries come from this repository's `sherpa-onnx-<version>` prerelease, which only changes with that version:
-
-```bash
-go run ./scripts/sherpa -sign "Developer ID Application: …"
-gh release create sherpa-onnx-2.0.1 --prerelease --latest=false build/sherpa/*
-```
+Episodes are written down on the device as they play. Versebay downloads the sherpa-onnx libraries and Qwen3-ASR when the listener asks for captions. The libraries come from the upstream MyGo Music `sherpa-onnx-2.0.1` prerelease. [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) · [Upstream runtime assets](https://github.com/egoist/mygo-music/releases/tag/sherpa-onnx-2.0.1)
 
 ## Plugins
 
-A plugin is a folder in the app's `plugins` directory (Plugins in the sidebar > + > Show Plugins Folder) with a `plugin.json` and one JavaScript or TypeScript file. Plugins in the sidebar lists those others published on GitHub, the repositories with the `mygo-music-plugin` topic, to install with a click; or install one with its + from GitHub, by its repository or its address, or from its folder or a zip of it on this computer, or drop the folder in by hand. Remove one from its ⋯ menu there. There's nothing to build, and the same plugin runs on every platform. [`examples/demo-plugin`](examples/demo-plugin) does everything a plugin can with made-up data: copy it to start.
+If an update changes a plugin's ID, Versebay asks before installing it as a new plugin. The previous plugin stays installed with its own sign-in and permissions.
+
+A plugin is a folder in the app's `plugins` directory (Plugins in the sidebar > + > Show Plugins Folder) with a `plugin.json` and one JavaScript or TypeScript file. Plugins in the sidebar lists those others published on GitHub, the repositories with the `mygo-music-plugin` topic, to install with a click; or install one with its + from GitHub, by its repository or its address, or from its folder or a zip of it on this computer, or drop the folder in by hand. Remove one from its ⋯ menu there. Plugins written entirely in JavaScript or TypeScript run on every supported platform without a build step. Plugins that use platform helpers need the corresponding packages. [`examples/demo-plugin`](examples/demo-plugin) does everything a plugin can with made-up data: copy it to start.
 
 ```json
 {
@@ -176,7 +185,7 @@ Of the `playlists`, those with `mine` are the listener's own, listed under My Pl
 
 `icon` is a picture of the plugin in its folder, a square PNG, JPEG or WebP at least 120 pixels across, which the Plugins page shows on its card. Without one, a plugin installed from GitHub shows its owner's picture there, and one from this computer the first letter of its name.
 
-`minAppVersion` is the oldest version of MyGo Music the plugin works with. An older one won't install it, and says to update first. Versions before 0.1.8 don't read it.
+`minAppVersion` is the oldest compatible app version. If Versebay is older, it shows the required version and stops the installation. MyGo Music versions before 0.1.8 don't read this field.
 
 ### Setting controls
 
@@ -225,9 +234,9 @@ Throw an error with a `code` to say what's wrong: `signIn` prompts the listener 
 
 Put it in a public GitHub repository, with `plugin.json` at the top. The app takes the latest release: a `.zip` asset named for the platform, such as `plugin-darwin-arm64.zip`, or one named for none, or else the source. Without a release it takes the latest commit of the default branch. A new tag or commit is a new version, which shows as an update in the settings. An update asking for more permissions asks the listener again.
 
-Add the topic `mygo-music-plugin` to the repository to have it listed on the [plugins page](https://mygo-music.egoist.dev/plugins) and the app's Plugins page.
+Add the topic `mygo-music-plugin` to the repository to list it on the Plugins page.
 
-Link to `mygo-music://install-plugin?repo=owner/repo` for an install button: it opens the app, which downloads the plugin and asks the listener before installing it. The development app (`mygo dev`) answers `mygo-music-dev://` instead.
+An install link opens Versebay, downloads the plugin and asks the listener before installing it. For YTM Go, use `versebay://install-plugin?repo=chinnsenn/mygo-music-youtube-music`. Versebay Dev uses `versebay-dev://install-plugin` with the same query.
 
 ### What a plugin can reach
 

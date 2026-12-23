@@ -2,7 +2,7 @@ import { For, Show, createSignal, onMount } from 'solid-js'
 import { Layout } from '../components/Layout'
 import { GitHubMark, Icon } from '../components/Icon'
 import { release, repo } from '../site'
-import { Tr, useLang, useT } from '../i18n'
+import { Tr, useT } from '../i18n'
 
 type OS = 'mac' | 'windows' | 'linux'
 
@@ -19,7 +19,7 @@ const platforms: { os: OS; name: string; note: [string, string]; builds: Build[]
   {
     os: 'mac',
     name: 'macOS',
-    note: ['macOS 13 or later, signed and notarized by Apple', 'macOS 13 或更新，已签名并经过 Apple 公证'],
+    note: ['macOS 13 or later, for Apple Silicon and Intel', 'macOS 13 或更新，支持 Apple 芯片与 Intel 处理器'],
     builds: [
       { label: ['Apple Silicon', 'Apple 芯片'], kind: ['.dmg', '.dmg'], match: has('arm64', '.dmg'), primary: true },
       { label: ['Intel', 'Intel'], kind: ['.dmg', '.dmg'], match: has('amd64', '.dmg') },
@@ -28,7 +28,7 @@ const platforms: { os: OS; name: string; note: [string, string]; builds: Build[]
   {
     os: 'windows',
     name: 'Windows',
-    note: ['Installs for the current user, without asking for an administrator', '安装到当前用户，无需管理员权限'],
+    note: ['Windows x64 and ARM64', '支持 Windows x64 与 ARM64'],
     builds: [
       { label: ['x64', 'x64'], kind: ['Installer', '安装程序'], match: has('setup', 'amd64', '.exe'), primary: true },
       { label: ['ARM64', 'ARM64'], kind: ['Installer', '安装程序'], match: has('setup', 'arm64', '.exe') },
@@ -38,8 +38,8 @@ const platforms: { os: OS; name: string; note: [string, string]; builds: Build[]
     os: 'linux',
     name: 'Linux',
     note: [
-      '.deb for Debian and Ubuntu; for other distributions, the archive or the command below',
-      'Debian 与 Ubuntu 用 .deb；其他发行版用压缩包或下面的命令',
+      '.deb for Debian and Ubuntu, archives for other distributions',
+      'Debian 与 Ubuntu 用 .deb，其他发行版用压缩包',
     ],
     builds: [
       { label: ['x64', 'x64'], kind: ['.deb', '.deb'], match: has('amd64', '.deb'), primary: true },
@@ -50,11 +50,8 @@ const platforms: { os: OS; name: string; note: [string, string]; builds: Build[]
   },
 ]
 
-const installSh = `curl -fsSL ${repo}/releases/latest/download/install.sh | sh`
-const installPs = `irm ${repo}/releases/latest/download/install.ps1 | iex`
-
-// A build's asset; a build the release has none of links to the release.
-const asset = (b: Build) => release.assets.find((a) => b.match(a.name))
+const assets = release?.assets ?? []
+const availablePlatforms = platforms.filter((p) => p.builds.some((b) => assets.some((a) => b.match(a.name))))
 
 function detectOS(): OS | undefined {
   const ua = navigator.userAgent
@@ -76,7 +73,6 @@ function day(iso: string, lang: 'en' | 'zh') {
 
 export function Download() {
   const t = useT()
-  const lang = useLang()
   // The page is rendered at build time; the system of the visitor comes
   // once it runs in the browser.
   const [os, setOS] = createSignal<OS>()
@@ -103,87 +99,73 @@ export function Download() {
             />
           </h1>
           <p class="fine download-version">
-            {t(
-              `Version ${release.tag_name.replace(/^v/, '')} · Released ${day(release.published_at, 'en')}`,
-              `版本 ${release.tag_name.replace(/^v/, '')} · 发布于 ${day(release.published_at, 'zh')}`,
-            )}
+            <Show
+              when={release}
+              fallback={t('No release has been published yet. Build Versebay from source.', 'Versebay 暂未发布版本，可从源码构建。')}
+            >
+              {(r) => t(
+                `Version ${r().tag_name.replace(/^v/, '')} · Released ${day(r().published_at, 'en')}`,
+                `版本 ${r().tag_name.replace(/^v/, '')} · 发布于 ${day(r().published_at, 'zh')}`,
+              )}
+            </Show>
           </p>
         </div>
 
-        <div class="platforms">
-          <For each={platforms}>
-            {(p) => (
-              <article class="platform">
-                <div class="platform-head">
-                  <h2>{p.name}</h2>
-                  <Show when={os() === p.os}>
-                    <span class="pill">{t('Your system', '你的系统')}</span>
-                  </Show>
-                </div>
-                <p class="platform-note">{t(...p.note)}</p>
-                <div class="platform-builds">
-                  <For each={p.builds}>
-                    {(b) => (
-                      <a
-                        class="build"
-                        classList={{ primary: b.primary }}
-                        href={asset(b)?.browser_download_url ?? `${repo}/releases/tag/${release.tag_name}`}
-                      >
-                        <Icon name="download" size={16} />
-                        <span class="build-label">{t(...b.label)}</span>
-                        <span class="build-kind">{t(...b.kind)}</span>
-                        <Show when={asset(b)}>{(a) => <span class="build-size">{megabytes(a().size)}</span>}</Show>
-                      </a>
-                    )}
-                  </For>
-                </div>
-              </article>
-            )}
-          </For>
-        </div>
+        <Show when={availablePlatforms.length > 0}>
+          <div class="platforms">
+            <For each={availablePlatforms}>
+              {(p) => (
+                <article class="platform">
+                  <div class="platform-head">
+                    <h2>{p.name}</h2>
+                    <Show when={os() === p.os}>
+                      <span class="pill">{t('Your system', '你的系统')}</span>
+                    </Show>
+                  </div>
+                  <p class="platform-note">{t(...p.note)}</p>
+                  <div class="platform-builds">
+                    <For each={p.builds}>
+                      {(b) => (
+                        <Show when={assets.find((a) => b.match(a.name))}>
+                          {(a) => (
+                            <a class="build" classList={{ primary: b.primary }} href={a().browser_download_url}>
+                              <Icon name="download" size={16} />
+                              <span class="build-label">{t(...b.label)}</span>
+                              <span class="build-kind">{t(...b.kind)}</span>
+                              <span class="build-size">{megabytes(a().size)}</span>
+                            </a>
+                          )}
+                        </Show>
+                      )}
+                    </For>
+                  </div>
+                </article>
+              )}
+            </For>
+          </div>
+        </Show>
 
         <div class="install">
-          <h2>{t('Install with one command', '用一行命令安装')}</h2>
+          <h2>{t('Build from source', '从源码构建')}</h2>
           <p>
             {t(
-              'Downloads the latest version into your home folder, where it keeps itself up to date.',
-              '下载最新版本，装到你的用户目录，以后同样自动更新。',
+              'Follow the repository instructions to build Versebay. Install new versions manually.',
+              '按照仓库中的说明构建 Versebay，新版本需手动安装。',
             )}
           </p>
-          <Command label={t('macOS and Linux', 'macOS 与 Linux')} text={installSh} />
-          <Command label="Windows PowerShell" text={installPs} />
+          <a class="btn btn-primary" href={`${repo}#build`}>
+            <GitHubMark size={16} />
+            {t('Build from source', '从源码构建')}
+          </a>
         </div>
 
-        <p class="fine download-more">
-          <GitHubMark size={14} />
-          <a href={`${repo}/releases`}>{t('All releases and what changed', '所有版本与更新说明')}</a>
-        </p>
+        <Show when={release}>
+          <p class="fine download-more">
+            <GitHubMark size={14} />
+            <a href={`${repo}/releases`}>{t('All releases and what changed', '所有版本与更新说明')}</a>
+          </p>
+        </Show>
       </section>
     </Layout>
-  )
-}
-
-function Command(props: { label: string; text: string }) {
-  const t = useT()
-  const [copied, setCopied] = createSignal(false)
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const copy = () => {
-    navigator.clipboard?.writeText(props.text).then(() => {
-      setCopied(true)
-      clearTimeout(timer)
-      timer = setTimeout(() => setCopied(false), 1600)
-    })
-  }
-  return (
-    <div class="command">
-      <span class="command-label">{props.label}</span>
-      <div class="command-line">
-        <code>{props.text}</code>
-        <button type="button" class="command-copy" onClick={copy} aria-label={t(`Copy the install command for ${props.label}`, `拷贝${props.label}的安装命令`)}
-        >
-          {copied() ? t('Copied', '已拷贝') : t('Copy', '拷贝')}
-        </button>
-      </div>
-    </div>
   )
 }

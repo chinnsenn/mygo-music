@@ -1,3 +1,8 @@
+// [INPUT]: Listener-selected folders, local tracks and serialized libraries for import.
+// [OUTPUT]: Local catalog, playback and saved listener library state.
+// [POS]: The app's built-in music source.
+// [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+
 // Package local is the built-in source of music files on disk: the folders the
 // listener chose, scanned for .mp3, .flac, .ogg, .wav, .m4a and .aac. What it
 // lists is held in memory and swapped whole as a scan goes on, so asking never
@@ -618,6 +623,15 @@ type playlist struct {
 	ID     string   `json:"id"`
 	Name   string   `json:"name"`
 	Tracks []string `json:"tracks,omitempty"`
+}
+
+// SanitizeLibraryJSON retains the listener's library fields for a data import.
+func SanitizeLibraryJSON(data []byte) ([]byte, error) {
+	var lib library
+	if err := json.Unmarshal(data, &lib); err != nil {
+		return nil, err
+	}
+	return json.Marshal(lib)
 }
 
 func (l *library) playlist(id string) *playlist {

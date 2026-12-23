@@ -1,3 +1,8 @@
+// [INPUT]: Built-in and plugin sources, player startup and source change notifications.
+// [OUTPUT]: Source lifecycle, refreshed library pages and deferred local playback restore.
+// [POS]: The app's source and library coordination.
+// [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+
 package app
 
 import (
@@ -220,7 +225,8 @@ func (a *app) trackLib(tr *music.Track) *library {
 func (a *app) boot() {
 	a.keepCheckingPlugins()
 	a.startLibrary(a.library)
-	a.restoreSession()
+	coldLocal := a.local != nil && a.local.TrackCount() == 0 && len(a.local.Folders()) > 0
+	a.restoreSession(coldLocal)
 	if a.local != nil {
 		a.local.Rescan()
 	}
@@ -348,6 +354,9 @@ func (a *app) sourceFailed(source string, err error) {
 // rather than going blank at each batch of files, but for a page the source
 // makes up, or Home, which take the new one in place as it comes.
 func (a *app) libraryChanged(lib *library) {
+	if !a.restored && lib.id == local.ID && a.local != nil && !a.local.Scanning() {
+		a.restoreSession(false)
+	}
 	was := *lib
 	lib.forget()
 	lib.home, lib.browses, lib.liked = was.home, was.browses, was.liked

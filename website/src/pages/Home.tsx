@@ -12,7 +12,6 @@ export function Home() {
       <Hero />
       <Features />
       <Plugins />
-      <Apps />
     </Layout>
   )
 }
@@ -46,13 +45,13 @@ function Hero() {
           <Tr
             en={
               <>
-                Written in Go with <a href={mygo}>MyGo</a>, no WebView. It plays your own files out of the box, and
-                everything else comes from plugins. It starts fast, stays light, and keeps quiet when nothing plays.
+                Versebay plays your local music with tags, covers and synced lyrics. Drag to adjust lyric timing,
+                and add plugins for more music sources. Written in Go with <a href={mygo}>MyGo</a>, no WebView.
               </>
             }
             zh={
               <>
-                用 Go 与 <a href={mygo}>MyGo</a> 写成，原生界面，没有 WebView。开箱即可播放你自己的音乐文件，其余的一切交给插件。启动快，占用少，闲下来就安安静静。
+                Versebay 播放本地音乐，读取标签、封面与歌词。拖拽即可调整歌词时间，还能通过插件接入更多音乐来源。用 Go 与 <a href={mygo}>MyGo</a> 写成，原生界面，没有 WebView。
               </>
             }
           />
@@ -142,7 +141,7 @@ const features: Feature[] = [
     title: ['Lyrics on a stage', '「律动」歌词'],
     body: [
       'Now Playing lights up the lyrics word by word, in a choice of stage styles, or shows a wall of covers. The queue, shuffle and repeat are a click away.',
-      '「正在播放」里，歌词逐字亮起，律动效果任你挑选；也可以换成满屏的封面墙。播放队列、随机与循环，一点即达。',
+      '「正在播放」里，歌词逐字亮起，律动效果任你挑选，也可以换成满屏的封面墙。播放队列、随机与循环，一点即达。',
     ],
     wide: true,
   },
@@ -166,14 +165,14 @@ const features: Feature[] = [
   {
     icon: 'sun',
     title: ['Light, dark, or the system', '浅色、深色、跟随系统'],
-    body: ['Just like this website. Give it a try.', '和这个网站一样——试试看。'],
+    body: ['Just like this website. Give it a try.', '和这个网站一样，试试看。'],
     extra: () => <ThemeSwitch labels class="feature-theme" />,
   },
   {
     icon: 'terminal',
     title: ['The DJ of your coding agent', '编程智能体的 DJ'],
     body: [
-      'Ask Claude Code, Codex, Cursor or any agent that speaks MCP to put something on, queue a song, read the lyrics or make a playlist, without leaving the terminal. Add MyGo Music to them in one click from Settings, and it starts by itself when they need it.',
+      'Ask Claude Code, Codex, Cursor or any agent that speaks MCP to put something on, queue a song, read the lyrics or make a playlist, without leaving the terminal. Add Versebay to them in one click from Settings, and it starts by itself when they need it.',
       '让 Claude Code、Codex、Cursor 或任何支持 MCP 的智能体帮你放歌、排队、看歌词、建歌单，不用离开终端。在设置里一键添加，智能体需要时它会自己启动。',
     ],
     full: true,
@@ -255,7 +254,7 @@ function Files() {
 function AgentSession() {
   const t = useT()
   return (
-    <div class="agent-session" role="img" aria-label={t('A coding agent playing music in MyGo Music', '编程智能体在 MyGo Music 里放歌')}>
+    <div class="agent-session" role="img" aria-label={t('A coding agent playing music in Versebay', '编程智能体在 Versebay 里放歌')}>
       <div class="agent-bar" aria-hidden="true">
         <i />
         <i />
@@ -265,10 +264,10 @@ function AgentSession() {
         <span class="agent-prompt">❯</span> {t('put on something calm while I refactor', '重构的时候放点舒缓的音乐')}
       </p>
       <p class="agent-call">
-        <span class="agent-dot">⏺</span> mygo-music · search <span class="agent-arg">"quiet piano" · playlists</span>
+        <span class="agent-dot">⏺</span> versebay · search <span class="agent-arg">"quiet piano" · playlists</span>
       </p>
       <p class="agent-call">
-        <span class="agent-dot">⏺</span> mygo-music · play <span class="agent-arg">playlist:netease:31415</span>
+        <span class="agent-dot">⏺</span> versebay · play <span class="agent-arg">playlist:netease:31415</span>
       </p>
       <p class="agent-say">
         {t('♪ Playing “Gymnopédie No. 1” from Quiet Piano, then 41 more. Good luck with the refactor.', '♪ 正在播放「Quiet Piano」里的《Gymnopédie No. 1》，之后还有 41 首。重构顺利！')}
@@ -318,7 +317,7 @@ const abilities: { icon: IconName; text: [string, string] }[] = [
   { icon: 'artist', text: ['Accounts, with a QR code or a browser to sign in', '账号，扫码或在浏览器中登录'] },
   { icon: 'album', text: ['Catalogs: search, albums, artists, playlists and lyrics', '曲库：搜索、专辑、歌手、歌单与歌词'] },
   { icon: 'radio', text: ['Podcasts, stations, comments, and pages of their own', '播客、电台、评论，还有自己的页面'] },
-  { icon: 'download', text: ['Installed from GitHub, and checked for updates daily', '从 GitHub 安装，每天检查更新'] },
+  { icon: 'download', text: ['Installed from GitHub, and managed in the app', '从 GitHub 安装，在应用中管理'] },
 ]
 
 function Plugins() {
@@ -331,13 +330,13 @@ function Plugins() {
           <Tr
             en={
               <>
-                <span>Everything else,</span> <span>from plugins.</span>
+                <span>More music,</span> <span>from plugins.</span>
               </>
             }
             zh={
               <>
-                <span>其余的一切，</span>
-                <span>交给插件。</span>
+                <span>更多的音乐，</span>
+                <span>来自插件。</span>
               </>
             }
           />
@@ -391,73 +390,6 @@ function Plugins() {
             </a>
           </div>
         </div>
-      </div>
-    </section>
-  )
-}
-
-const apps: { name: string; url: string; icon: string; body: [string, string] }[] = [
-  {
-    name: 'Screenflare',
-    url: 'https://screenflare.app',
-    icon: '/apps/screenflare.png',
-    body: [
-      'Screen recordings that edit themselves. Zooms on every click, a smoother cursor and a backdrop, for the Mac.',
-      '会自己剪辑的屏幕录制。每次点击自动放大，光标更平滑，还能加上背景，适用于 Mac。',
-    ],
-  },
-  {
-    name: 'Downbit',
-    url: 'https://downbit.app',
-    icon: '/apps/downbit.png',
-    body: [
-      'Download video and audio from the web, in a native app or on the command line. One Go binary, with no Python, yt-dlp or FFmpeg.',
-      '从网页下载视频与音频，有原生应用，也有命令行。由 Go 写成的单个程序，无需 Python、yt-dlp 或 FFmpeg。',
-    ],
-  },
-]
-
-function Apps() {
-  const t = useT()
-  return (
-    <section id="apps" class="section">
-      <div class="section-head">
-        <p class="eyebrow">{t('Other apps', '其他应用')}</p>
-        <h2 class="display">
-          <Tr
-            en={
-              <>
-                <span>From the same</span> <span>author.</span>
-              </>
-            }
-            zh={
-              <>
-                <span>同一位作者，</span>
-                <span>还做了这些。</span>
-              </>
-            }
-          />
-        </h2>
-        <p class="lede">
-          {t(
-            'Two more apps for the desktop, each one made to do a single thing well.',
-            '另外两款桌面应用，各自专注做好一件事。',
-          )}
-        </p>
-      </div>
-      <div class="apps">
-        <For each={apps}>
-          {(a) => (
-            <a class="feature app" href={a.url}>
-              <img class="app-icon" src={a.icon} alt="" width={72} height={72} />
-              <div class="app-text">
-                <h3>{a.name}</h3>
-                <p>{t(...a.body)}</p>
-                <span class="app-url">{a.url.replace('https://', '')}</span>
-              </div>
-            </a>
-          )}
-        </For>
       </div>
     </section>
   )

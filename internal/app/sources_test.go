@@ -3,7 +3,6 @@ package app
 import (
 	"errors"
 	"fmt"
-	"mygo-music/internal/plugin"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -13,10 +12,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"mygo-music/internal/i18n"
 	"mygo-music/internal/music"
+	"mygo-music/internal/plugin"
 )
 
 // addOther adds a second source, called Other, whose pages and sidebar a test
@@ -1279,15 +1280,26 @@ func TestInstallPluginFromLink(t *testing.T) {
 	ch := posts(a)
 	libs := len(a.allLibs)
 
-	for _, link := range []string{linkScheme + "://settings", linkScheme + "://install-plugin", "https://example.com/install-plugin?repo=owner/repo"} {
+	scheme, otherEdition := "versebay", "versebay-dev"
+	if mygo.IsDev() {
+		scheme, otherEdition = otherEdition, scheme
+	}
+	for _, link := range []string{
+		scheme + "://settings",
+		scheme + "://install-plugin",
+		otherEdition + "://install-plugin?repo=owner/repo",
+		"mygo-music://install-plugin?repo=owner/repo",
+		"mygo-music-dev://install-plugin?repo=owner/repo",
+		"https://example.com/install-plugin?repo=owner/repo",
+	} {
 		a.openLink(link)
 	}
 	if len(asked) != 0 || a.route.Get().page == pagePlugins {
 		t.Fatalf("acted on a link that isn't to install one: asked %d, on %+v", len(asked), a.route.Get())
 	}
 
-	a.openLink(linkScheme + "://install-plugin?repo=" + url.QueryEscape("https://github.com/owner/repo/tree/main"))
-	if got := wait(t, asked, "the download"); got != "owner/repo" {
+	a.openLink(scheme + "://install-plugin?repo=" + url.QueryEscape("https://github.com/chinnsenn/mygo-music-youtube-music/tree/main"))
+	if got := wait(t, asked, "the download"); got != "chinnsenn/mygo-music-youtube-music" {
 		t.Fatalf("asked for %q", got)
 	}
 	if a.route.Get().page != pagePlugins {
@@ -1531,6 +1543,87 @@ func TestUpdatePluginReusesCheck(t *testing.T) {
 		t.Errorf("after opening again, updating fetched the %s", got)
 	}
 	settled(tt)
+}
+
+// An update with a new ID asks before installing and keeps the old plugin's data separate.
+func TestUpdatePluginWithNewID(t *testing.T) {
+	data, err := mygo.App.Path(mygo.PathUserData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mygo.App.SetPath(mygo.PathUserData, t.TempDir())
+	t.Cleanup(func() { mygo.App.SetPath(mygo.PathUserData, data) })
+
+	const repo = "chinnsenn/mygo-music-youtube-music"
+	writePlugin := func(dir, id string) {
+		t.Helper()
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		manifest := fmt.Sprintf(`{"id":%q,"name":%q,"permissions":{"process":["bin/helper"]}}`, id, id)
+		if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "index.js"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldDir := filepath.Join(pluginsDir(), "youtube-music")
+	writePlugin(oldDir, "youtube-music")
+	if err := os.WriteFile(filepath.Join(oldDir, ".origin.json"), []byte(`{"repo":"`+repo+`","version":"v0.1.0"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old, err := plugin.Load(oldDir, userDataDir("plugin-data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := old.SetSetting("account", "old-account"); err != nil {
+		t.Fatal(err)
+	}
+	if err := old.Grant(true); err != nil {
+		t.Fatal(err)
+	}
+
+	src := t.TempDir()
+	writePlugin(src, "ytm-go")
+	pending, err := plugin.Open(src, pluginsDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pending.Discard)
+	pending.Release = plugin.Release{Repo: repo, Version: "v0.2.0"}
+	was := fetchPlugin
+	fetchPlugin = func(string, string) (*plugin.Pending, error) { return pending, nil }
+	t.Cleanup(func() { fetchPlugin = was })
+
+	a := newTestApp()
+	lib := addFake(a, old)
+	a.plugins = append(a.plugins, old)
+	ch := posts(a)
+	a.updatePlugin(lib)
+	runPost(t, ch)
+	if !a.installer.open.Peek() || a.installer.pending != pending {
+		t.Fatal("update did not ask for confirmation")
+	}
+	if _, err := os.Stat(filepath.Join(pluginsDir(), "ytm-go")); !os.IsNotExist(err) {
+		t.Fatalf("new plugin was installed before confirmation: %v", err)
+	}
+
+	a.confirmInstall()
+	runPost(t, ch)
+	if a.libOf("youtube-music") != lib {
+		t.Fatal("the update replaced the old plugin")
+	}
+	if _, err := os.Stat(filepath.Join(oldDir, "plugin.json")); err != nil {
+		t.Fatalf("old plugin manifest: %v", err)
+	}
+	updated := a.libOf("ytm-go")
+	if updated == nil {
+		t.Fatalf("new plugin was not activated: %s", a.installer.err)
+	}
+	if p := pluginOf(updated); p.Granted() || p.Setting("account") != "" {
+		t.Error("new plugin inherited the old plugin's grant or account data")
+	}
 }
 
 // githubPlugin is a plugin installed from o/gh at v0.1.0.

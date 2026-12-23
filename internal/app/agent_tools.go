@@ -16,7 +16,7 @@ import (
 // instructions, which the bridge (ServeMCP) says itself without the app, and
 // the app serves (agents.go). The text is for models: English, untranslated.
 
-const agentInstructions = `MyGo Music is the music player on this computer: the user's local files, and whatever services their plugins add. These tools see and change what it plays.
+const agentInstructions = `Versebay is the music player on this computer: the user's local files, and whatever services their plugins add. These tools see and change what it plays.
 
 - Results come with refs, such as "track:local:42" or "playlist:netease:123". Pass them back as they are to play, get_details, like or the playlist tools.
 - To play something by name, search and pick the best match, or give play a query to play the top song found. For a mood or a genre, a playlist or an album usually fits better than one song.
@@ -26,7 +26,7 @@ const agentInstructions = `MyGo Music is the music player on this computer: the 
 // agentToolDefs are the tools, in the order agents list them.
 var agentToolDefs = []mcp.Tool{
 	tool("get_now_playing", "Now Playing", readOnly,
-		`What MyGo Music is playing: the song, whether it's playing or paused, how far in, the line of lyrics being sung, the volume, shuffle and repeat, and the next few songs.`,
+		`What Versebay is playing: the song, whether it's playing or paused, how far in, the line of lyrics being sung, the volume, shuffle and repeat, and the next few songs.`,
 		`{"type":"object","properties":{}}`),
 	tool("control_playback", "Control Playback", changes,
 		`Play, pause, skip, go back, seek, set the volume, shuffle or repeat. Give any of the fields; they apply in this order: action, seek, volume, shuffle, repeat. Answers what's playing after.`,
@@ -108,8 +108,8 @@ var agentToolDefs = []mcp.Tool{
 	tool("list_sources", "List Sources", readOnly,
 		`The sources music comes from, the user's local files and plugins: which is open in the app, who's signed in, and what each can do.`,
 		`{"type":"object","properties":{}}`),
-	tool("show_app", "Show MyGo Music", idempotentChange,
-		`Bring MyGo Music's window to the front, opening Now Playing on its lyrics or queue if asked.`,
+	tool("show_app", "Show Versebay", idempotentChange,
+		`Bring Versebay's window to the front, opening Now Playing on its lyrics or queue if asked.`,
 		`{"type":"object","properties":{
 			"view":{"type":"string","enum":["main","now_playing","lyrics","queue"],"default":"main"}
 		}}`),
@@ -124,7 +124,7 @@ var agentPrompts = []mcp.Prompt{
 	},
 	{
 		Name: "make_playlist", Title: "Make a Playlist",
-		Description: "Build a playlist in MyGo Music around a theme",
+		Description: "Build a playlist in Versebay around a theme",
 		Arguments: []mcp.PromptArgument{
 			{Name: "theme", Description: "What it's for, such as late-night debugging or 90s Britpop", Required: true},
 			{Name: "songs", Description: "About how many songs, 20 if left out"},
@@ -145,7 +145,7 @@ func agentPrompt(name string, args map[string]string) (*mcp.PromptResult, error)
 		if m := strings.TrimSpace(args["mood"]); m != "" {
 			mood = " The mood I want: " + m + "."
 		}
-		text = "Put on music in MyGo Music that suits what we're doing in this session." + mood +
+		text = "Put on music in Versebay that suits what we're doing in this session." + mood +
 			" First check get_now_playing: if something is playing that I may have chosen, ask before replacing it." +
 			" Then find a playlist, an album or songs that fit, with search and get_library for my own playlists, and play it." +
 			" Answer in one short line: what's on, and why it fits."
@@ -158,11 +158,11 @@ func agentPrompt(name string, args map[string]string) (*mcp.PromptResult, error)
 		if v, err := strconv.Atoi(strings.TrimSpace(args["songs"])); err == nil && v > 0 {
 			n = min(v, 200)
 		}
-		text = "Make a playlist in MyGo Music: " + theme + "." +
+		text = "Make a playlist in Versebay: " + theme + "." +
 			" Find about " + strconv.Itoa(n) + " songs that fit, with several searches (artists, genres, moods), keeping only songs the results really have." +
 			" Then create_playlist with a good name and the songs, list them for me briefly, and ask whether to play it."
 	case "whats_playing":
-		text = "What's playing in MyGo Music? Use get_now_playing and get_lyrics, then in a few lines tell me what the song is, who made it, and something worth knowing about it or its lyrics."
+		text = "What's playing in Versebay? Use get_now_playing and get_lyrics, then in a few lines tell me what the song is, who made it, and something worth knowing about it or its lyrics."
 	default:
 		return nil, errors.New("unknown prompt: " + name)
 	}
@@ -172,7 +172,7 @@ func agentPrompt(name string, args map[string]string) (*mcp.PromptResult, error)
 // agentServerDesc is the server as agents see it, without its tools' calls.
 func agentServerDesc() mcp.Server {
 	return mcp.Server{
-		Info:         mcp.Implementation{Name: "mygo-music", Title: "MyGo Music", Version: mygo.App.Version()},
+		Info:         mcp.Implementation{Name: agentServerName, Title: appName, Version: mygo.App.Version()},
 		Instructions: agentInstructions,
 		Tools:        agentToolDefs,
 		Prompts:      agentPrompts,

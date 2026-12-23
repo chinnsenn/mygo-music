@@ -27,10 +27,11 @@ func fakeSearch(t *testing.T, total int, items string) *[]string {
 // Community asks GitHub's search for repositories with the plugins' topic, and
 // lists them by the names they're known by, without the app's in front.
 func TestCommunity(t *testing.T) {
-	asked := fakeSearch(t, 3, `
+	asked := fakeSearch(t, 4, `
 		{"full_name":"a/mygo-music-plugin-radio","name":"mygo-music-plugin-radio","description":null,"html_url":"https://github.com/a/mygo-music-plugin-radio","stargazers_count":7,"owner":{"login":"a","avatar_url":"https://avatars/a"}},
 		{"full_name":"b/MyGo-Music-podcasts","name":"MyGo-Music-podcasts","description":"Podcasts","stargazers_count":2,"owner":{"login":"b"}},
-		{"full_name":"c/mygo-music-","name":"mygo-music-","owner":{"login":"c"}}`)
+		{"full_name":"c/mygo-music-","name":"mygo-music-","owner":{"login":"c"}},
+		{"full_name":"chinnsenn/mygo-music-youtube-music","name":"mygo-music-youtube-music","owner":{"login":"chinnsenn"}}`)
 
 	page, err := Community("", 1)
 	if err != nil {
@@ -40,7 +41,7 @@ func TestCommunity(t *testing.T) {
 		t.Errorf("searched for %q", (*asked)[0])
 	}
 	list := page.Listings
-	if len(list) != 3 || page.More {
+	if len(list) != 4 || page.More {
 		t.Fatalf("got %d plugins, more: %v", len(list), page.More)
 	}
 	if l := list[0]; l.Repo != "a/mygo-music-plugin-radio" || l.Name != "radio" || l.Owner != "a" || l.Avatar != "https://avatars/a" || l.Stars != 7 {
@@ -51,6 +52,9 @@ func TestCommunity(t *testing.T) {
 	}
 	if list[2].Name != "mygo-music-" {
 		t.Errorf("a name that's only the app's became %q", list[2].Name)
+	}
+	if l := list[3]; l.Name != "YTM Go" || l.Repo != "chinnsenn/mygo-music-youtube-music" {
+		t.Errorf("YTM Go listing is %+v", l)
 	}
 }
 

@@ -1,57 +1,22 @@
-# Releasing
+# Releasing Versebay
 
-Releases are built by [`.github/workflows/release.yml`](.github/workflows/release.yml). Installed apps update to a release once it's published.
+The [Release artifacts workflow](.github/workflows/release.yml) in `chinnsenn/mygo-music` runs by manual dispatch. It packages the selected ref for macOS, Windows and Linux on arm64 and amd64 and stores the results as GitHub Actions artifacts. Creating and publishing a GitHub release are separate maintainer actions.
 
-## Cut a release
+## Prepare a draft
 
-1. Make sure `main` is clean and the tests pass:
+1. Add the release notes to [CHANGELOG.md](CHANGELOG.md) and set the version in [mygo.config.ts](mygo.config.ts). Use a version with an unused tag in `chinnsenn/mygo-music`. The fork contains historical MyGo Music tags.
+2. Run `go test ./internal/...`. Dispatch **Release artifacts** from the Actions tab for the exact ref you intend to release.
+3. Download the six artifacts and check their packages. The build uses ad hoc signing on macOS and skips notarization. The workflow uses read-only repository access and requires no signing or updater credentials.
+4. When ready, create a draft in the [fork's releases](https://github.com/chinnsenn/mygo-music/releases) for the tested commit. Use the tag `v<version>` and the matching changelog section. Attach the packages from the workflow and review the draft before publishing it by hand. Versebay releases are installed manually.
 
-   ```bash
-   go test ./internal/...
-   ```
+## Package locations
 
-2. Add a section for the new version at the top of [`CHANGELOG.md`](CHANGELOG.md), in the same style as the ones below it, and add its compare link at the bottom. Leave out website and test-only changes.
+Bun evaluates the MyGo configuration. For a local build, run `go tool mygo build -platform <os>/<arch>` on the matching operating system. The workflow keeps the same layout under `build/`.
 
-3. Bump `version` in [`mygo.config.ts`](mygo.config.ts).
-
-4. Commit with the bare version as the message, tag it, and push both:
-
-   ```bash
-   git commit -am "0.1.6"
-   git tag v0.1.6
-   git push origin main v0.1.6
-   ```
-
-   The tag must match the version in `mygo.config.ts`, or the workflow stops. You can also run the workflow by hand (`gh workflow run release.yml`) instead of pushing a tag. It then tags the version in `mygo.config.ts` itself.
-
-5. Wait for the workflow (`gh run watch`). It creates a **draft** release, using the version's `CHANGELOG.md` section as the notes, and uploads the macOS, Windows and Linux builds, their installers, the update manifests and the deltas from earlier versions.
-
-6. Check the draft's notes and assets, then publish it:
-
-   ```bash
-   gh release edit v0.1.6 --draft=false --latest
-   ```
-
-   Installed apps only pick up the update once it's published.
-
-7. Deploy the website. Its download pages read the latest release when it's built, so they show the old version until it's deployed again:
-
-   ```bash
-   bun run deploy
-   ```
-
-   This runs `vite build && wrangler deploy` in `website/`, and needs Wrangler signed in to the Cloudflare account (`bunx wrangler login`).
-
-## Secrets
-
-The workflow needs these repository secrets:
-
-| Secret | Used for |
-| --- | --- |
-| `MACOS_CERTIFICATE`, `MACOS_CERTIFICATE_PASSWORD` | The Developer ID certificate (base64 `.p12`) that signs the macOS app |
-| `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_PASSWORD` | Notarizing the macOS disk images |
-| `MYGO_UPDATER_PRIVATE_KEY` | Signing the updates; its public key is `updates.publicKey` in `mygo.config.ts` |
+- `build/darwin-<arch>/` contains `Versebay.app` and `versebay-<version>-<arch>.dmg`. The disk image is the downloadable package.
+- `build/windows-<arch>/` contains `Versebay.exe` and the installer `versebay-setup-<version>-<arch>.exe`. The installer includes the app's resources.
+- `build/linux-<arch>/` contains the Debian and RPM packages, the `versebay-<version>-linux-<arch>.tar.gz` archive and `install.sh`. It also contains the `PKGBUILD` and any icon files it uses. Keep `install.sh` with the corresponding archive and run `sh install.sh` for a per-user install. Keep each architecture's files together if distributing the installer script or `PKGBUILD`.
 
 ## Podcast caption libraries
 
-The sherpa-onnx libraries are released separately, as the `sherpa-onnx-<version>` prerelease, and only change when that version changes. See the README.
+Versebay downloads the caption libraries from the upstream MyGo Music `sherpa-onnx-2.0.1` prerelease. Those assets are separate from Versebay release builds. See [Podcast captions](README.md#podcast-captions).

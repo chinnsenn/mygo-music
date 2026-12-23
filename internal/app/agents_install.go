@@ -21,21 +21,21 @@ import (
 	"github.com/egoist/mygo"
 )
 
-// Adding MyGo Music to coding agents, from the settings: through the agent's
+// Adding Versebay to coding agents, from the settings: through the agent's
 // own command for those that have one, Claude Code's and Codex's, and its
 // install link for editors, Cursor's and VS Code's, which ask the user there.
 // Whether an agent has it already, the settings read from its configuration.
 
 // agentServerName is what agents call the server.
-const agentServerName = "mygo-music"
+const agentServerName = appSlug
 
-// agentApp is a coding agent the settings add MyGo Music to.
+// agentApp is a coding agent the settings add Versebay to.
 type agentApp struct {
 	id, name string
 	// cli is the agent's command that adds servers, if it has one.
 	cli string
 	// configured reads the agent's configuration in home: the command it
-	// starts MyGo Music's server with, if it has it.
+	// starts Versebay's server with, if it has it.
 	configured func(home string) (string, bool)
 	// addArgs are the arguments of cli that add the server of command.
 	addArgs func(exe string, args []string) []string
@@ -131,7 +131,7 @@ func jsonServer(path, table string) (string, bool) {
 }
 
 var (
-	tomlTable   = regexp.MustCompile(`^\s*\[\s*mcp_servers\.(?:"mygo-music"|'mygo-music'|mygo-music)\s*\]\s*(?:#.*)?$`)
+	tomlTable   = regexp.MustCompile(`^\s*\[\s*mcp_servers\.(?:"` + agentServerName + `"|'` + agentServerName + `'|` + agentServerName + `)\s*\]\s*(?:#.*)?$`)
 	tomlCommand = regexp.MustCompile(`^\s*command\s*=\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)')`)
 )
 
@@ -166,7 +166,7 @@ func tomlServer(path string) (string, bool) {
 	return "", in
 }
 
-// agentSetup is how an agent stands with MyGo Music, as the settings show it.
+// agentSetup is how an agent stands with Versebay, as the settings show it.
 type agentSetup struct {
 	known   bool // its configuration was read
 	added   bool
@@ -177,7 +177,7 @@ type agentSetup struct {
 // configHome is where agents keep their configuration: tests change it.
 var configHome = os.UserHomeDir
 
-// readAgentSetups reads which agents have MyGo Music, off the main thread.
+// readAgentSetups reads which agents have Versebay, off the main thread.
 func readAgentSetups(exe string) map[string]agentSetup {
 	home, err := configHome()
 	out := map[string]agentSetup{}
@@ -214,7 +214,7 @@ var runCLI = func(name string, args ...string) (string, error) {
 // openLink opens an agent's install link: tests change it.
 var openLink = func(link string) error { return mygo.Shell.OpenExternal(link) }
 
-// addToAgent adds MyGo Music to ag, anew if it had it from elsewhere. Off the
+// addToAgent adds Versebay to ag, anew if it had it from elsewhere. Off the
 // main thread.
 func addToAgent(ag agentApp, had bool) error {
 	exe, args := agentCommand()
@@ -231,7 +231,7 @@ func addToAgent(ag agentApp, had bool) error {
 	return err
 }
 
-// agentAddCommand is what to run in a terminal to add MyGo Music to ag.
+// agentAddCommand is what to run in a terminal to add Versebay to ag.
 func agentAddCommand(ag agentApp) string {
 	exe, args := agentCommand()
 	return shellQuote(ag.cli, ag.addArgs(exe, args))
@@ -252,7 +252,7 @@ var shellPath = sync.OnceValue(func() string {
 	defer cancel()
 	// Interactive, it reads the files where PATH is often set; around it,
 	// markers keep it apart from anything else the shell prints.
-	const mark = "__mygo_music_path__"
+	const mark = "__versebay_path__"
 	out, err := exec.CommandContext(ctx, shell, "-i", "-l", "-c", "echo "+mark+"; printenv PATH; echo "+mark).Output()
 	if err != nil && len(out) == 0 {
 		return ""

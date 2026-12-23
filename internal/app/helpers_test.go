@@ -35,7 +35,7 @@ func onMainThread(fn func()) {
 // TestMain keeps what the tests write out of the listener's own data, and serves
 // the main thread while they run.
 func TestMain(m *testing.M) {
-	dir, err := os.MkdirTemp("", "mygo-music-test")
+	dir, err := os.MkdirTemp("", "versebay-test")
 	if err != nil {
 		panic(err)
 	}

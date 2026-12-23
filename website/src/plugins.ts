@@ -48,4 +48,4 @@ export function shortName(name: string) {
 }
 
 // The link that opens the app to install a plugin, as the README describes.
-export const installLink = (repo: string) => `mygo-music://install-plugin?repo=${repo}`
+export const installLink = (repo: string) => `versebay://install-plugin?repo=${repo}`

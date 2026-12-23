@@ -14,9 +14,9 @@ import (
 )
 
 // The Coding Agents page of the settings: whether agents may use the app, who's
-// connected and what they did lately, and adding MyGo Music to each agent.
+// connected and what they did lately, and adding Versebay to each agent.
 
-// agentSetups is how each agent stands with MyGo Music, read as the page opens.
+// agentSetups is how each agent stands with Versebay, read as the page opens.
 // Main thread.
 type agentSetups struct {
 	byID    map[string]agentSetup
@@ -24,7 +24,7 @@ type agentSetups struct {
 	rev     *ui.Signal[int]
 }
 
-// refreshAgentSetups reads anew which agents have MyGo Music.
+// refreshAgentSetups reads anew which agents have Versebay.
 func (a *app) refreshAgentSetups() {
 	st := &a.agentSetups
 	if st.reading {
@@ -47,7 +47,7 @@ func (a *app) refreshAgentSetups() {
 	}()
 }
 
-// addAgent adds MyGo Music to an agent. Without its command on this
+// addAgent adds Versebay to an agent. Without its command on this
 // computer, it copies the command, to run where the agent is.
 func (a *app) addAgent(ag agentApp) {
 	st := &a.agentSetups
@@ -71,7 +71,7 @@ func (a *app) addAgent(ag agentApp) {
 				copyText(agentAddCommand(ag))
 				a.toast.Set(Tf("%s isn't installed here: its command is copied, to run in a terminal", ag.name))
 			case err != nil:
-				a.toast.Set(Tf("Couldn't add MyGo Music to %s: %s", ag.name, firstLine(err.Error())))
+				a.toast.Set(Tf("Couldn't add Versebay to %s: %s", ag.name, firstLine(err.Error())))
 			case ag.link != nil:
 				a.toast.Set(Tf("Confirm in %s to finish", ag.name))
 			default:
@@ -87,7 +87,7 @@ func firstLine(s string) string {
 	return s
 }
 
-// agentServerConfig is MyGo Music's server as JSON configurations have it.
+// agentServerConfig is Versebay's server as JSON configurations have it.
 func agentServerConfig() string {
 	exe, args := agentCommand()
 	b, _ := json.MarshalIndent(map[string]any{"mcpServers": map[string]any{agentServerName: map[string]any{"command": exe, "args": args}}}, "", "  ")
@@ -128,7 +128,7 @@ func (a *app) agentsConnected(p palette) {
 					dot = agentGreen
 				}
 				ui.Box().Style(style.Width(8), style.Height(8), style.Radius(4), style.Background(dot), style.NoShrink(true))
-				text := T("No agent is connected. Agents connect as they start, once MyGo Music is added to them.")
+				text := T("No agent is connected. Agents connect as they start, once Versebay is added to them.")
 				if len(names) > 0 {
 					text = Tf("Connected: %s", strings.Join(names, T(", ")))
 				}
@@ -167,7 +167,7 @@ func connectedAgents(sessions []*mcp.Session) []string {
 	return names
 }
 
-// agentRow is an agent: how it stands with MyGo Music, and a button to add it.
+// agentRow is an agent: how it stands with Versebay, and a button to add it.
 func (a *app) agentRow(p palette, ag agentApp) {
 	st := &a.agentSetups
 	setup := ui.NewMemo(func() agentSetup {
@@ -200,9 +200,9 @@ func (a *app) agentRow(p palette, ag agentApp) {
 				case s.stale:
 					return T("Added from another place: add it again to use this app")
 				case s.added:
-					return T("Start a new session of it to use MyGo Music")
+					return T("Start a new session of it to use Versebay")
 				case ag.link != nil:
-					return Tf("Opens %s to add MyGo Music", ag.name)
+					return Tf("Opens %s to add Versebay", ag.name)
 				}
 				return T("Not added yet")
 			}).Style(style.FontSize(12), style.TextColor(p.muted), style.LineHeight(1.4))

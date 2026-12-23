@@ -1,13 +1,8 @@
 // Command sherpa packs sherpa-onnx's libraries, which write podcasts'
-// captions on the device, for the app to download with the model: each
-// platform's, signed for macOS with the app's Developer ID so that its
-// hardened runtime loads them, and Silero's voice activity detector, which
-// every platform shares. It writes them, gzipped, into a directory to
-// upload as the assets of the release internal/speech downloads them from,
-// and internal/speech/natives.go, which names them with their digests:
-//
-//	go run ./scripts/sherpa -sign "Developer ID Application: …" -out build/sherpa
-//	gh release create sherpa-onnx-2.0.1 --prerelease --latest=false build/sherpa/*
+// captions on the device. This is the tool used to prepare the upstream
+// runtime assets, including the macOS libraries signed for the upstream
+// app and the shared Silero voice activity detector. It writes compressed
+// libraries and the asset digests recorded in internal/speech/natives.go.
 //
 // The upstream archives are checked against their digests, and kept in the
 // user's cache between runs.
@@ -203,7 +198,7 @@ func fetch(url, sum string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	file := filepath.Join(cache, "mygo-music", "sherpa-onnx", sum, path.Base(url))
+	file := filepath.Join(cache, "versebay", "sherpa-onnx", sum, path.Base(url))
 	if digest(file) == sum {
 		return file, nil
 	}

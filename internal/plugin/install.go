@@ -180,7 +180,7 @@ func githubSend(url, accept string) (*http.Response, error) {
 		if err != nil {
 			return nil, err
 		}
-		req.Header.Set("User-Agent", "mygo-music")
+		req.Header.Set("User-Agent", "versebay")
 		if accept != "" {
 			req.Header.Set("Accept", accept)
 		}

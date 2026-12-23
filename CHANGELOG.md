@@ -1,10 +1,12 @@
 # Changelog
 
-All notable changes to MyGo Music are written down here. Versions follow [Semantic Versioning](https://semver.org).
+This changelog covers Versebay and includes the release history of upstream MyGo Music. Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
 ### Added
+
+- On first launch, Versebay can import MyGo Music settings, the local library, playback position and queue, and saved lyric choices and offsets. Versebay and Versebay Dev import separately. Reinstall plugins, sign in and approve their permissions again.
 
 - The current song's More > Adjust Lyric Timing… moves timed lyrics up to 10 seconds earlier or later, with arrow keys for 0.1-second steps and Shift for 1 second. Reset restores the original timing; right-click a lyric and choose Align This Line to Now (此刻唱到这一句) to align it to the instant you right-clicked. Adjustments save locally for each song and lyric version, return when switching back and survive restarts, without moving the audio or requiring Cross-Source Lyrics. Podcast captions are unchanged.
 - Search can open on an All tab with mixed results and offer a Videos tab whose results play like songs, when the current plugin provides those searches.
@@ -14,6 +16,9 @@ All notable changes to MyGo Music are written down here. Versions follow [Semant
 
 ### Changed
 
+- Versebay runs alongside MyGo Music with its own app data, MCP entry (`versebay`) and plugin install links (`versebay://` and `versebay-dev://`).
+- The YouTube Music plugin is named YTM Go (`ytm-go`). An update with a different plugin ID asks before installing the new plugin and keeps the old one in place.
+- Versebay releases are installed manually. The app's update checker has been removed.
 - The Notch Player's cover, spectrum meter and lyric lines move smoothly between the collapsed and expanded layouts, reverse without jumping and stay clear of the MacBook camera housing and one another.
 - Cross-Source Lyrics preferences appear only while enabled, in a compact indented form with contextual help instead of nested cards and repeated descriptions. Turning the feature off preserves its saved parameters.
 

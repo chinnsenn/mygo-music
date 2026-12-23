@@ -66,9 +66,13 @@ func Community(query string, page int) (*CommunityPage, error) {
 	}
 	list := make([]Listing, 0, len(answer.Items))
 	for _, r := range answer.Items {
+		name := ShortName(r.Name)
+		if strings.EqualFold(r.FullName, "chinnsenn/mygo-music-youtube-music") {
+			name = "YTM Go"
+		}
 		list = append(list, Listing{
 			Repo:        r.FullName,
-			Name:        ShortName(r.Name),
+			Name:        name,
 			Owner:       r.Owner.Login,
 			Avatar:      r.Owner.Avatar,
 			Description: r.Description,

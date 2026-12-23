@@ -42,15 +42,15 @@ export function Plugins() {
           </h1>
           <p class="lede">
             {t(
-              'Plugins published on GitHub by the people who make them. Install one here, or from Plugins in the app’s sidebar, where they’re all listed too, or with its + by a repository. A plugin asks before it reaches anything, and you can remove it from its ⋯ menu.',
-              '由作者发布在 GitHub 上的插件。在这里安装，或在应用侧边栏的「插件」中安装，那里也列出了所有插件；也可以点 +，填入它的仓库。插件访问任何东西前都会先征得你的同意，也可以从它的 ⋯ 菜单中移除。',
+              'Plugins published on GitHub by the people who make them. Install one here, or from Plugins in the app’s sidebar. You can also use its + button to enter a repository, including a fork. A plugin asks before it reaches anything, and you can remove it from its ⋯ menu.',
+              '由作者发布在 GitHub 上的插件。在这里安装，或在应用侧边栏的「插件」中安装。也可以点 +，填入仓库地址，包括 fork 仓库。插件访问任何东西前都会先征得你的同意，也可以从它的 ⋯ 菜单中移除。',
             )}
           </p>
         </div>
 
         <Show
           when={plugins().length > 0}
-          fallback={<p class="plugin-empty">{t('No plugins have been published yet.', '还没有人发布插件。')}</p>}
+          fallback={<p class="plugin-empty">{t('No plugins matched this search.', '没有符合搜索条件的插件。')}</p>}
         >
           <div class="plugin-list">
             <For each={plugins()}>{(p) => <PluginCard plugin={p} />}</For>
@@ -63,13 +63,15 @@ export function Plugins() {
             <Tr
               en={
                 <>
-                  Put it in a public GitHub repository and add the topic <code>{pluginTopic}</code> to it: it shows here
-                  once GitHub has it. <a href={`${repo}#publishing-a-plugin`}>How to publish a plugin</a>
+                  Publish it in a public GitHub repository and add the topic <code>{pluginTopic}</code>.
+                  GitHub excludes forks from this search by default. This website shows only the first 100 non-archived
+                  matches, sorted by stars, once GitHub has indexed them. <a href={`${repo}#publishing-a-plugin`}>How to publish a plugin</a>
                 </>
               }
               zh={
                 <>
-                  把它放进一个公开的 GitHub 仓库，并给仓库加上话题 <code>{pluginTopic}</code>，GitHub 收录后它就会出现在这里。
+                  把插件发布到公开的 GitHub 仓库，并添加话题 <code>{pluginTopic}</code>。
+                  GitHub 默认不将 fork 仓库纳入这类搜索。网站只展示 GitHub 收录后按星标数排序的前 100 个未归档结果。
                   <a href={`${repo}#publishing-a-plugin`}>如何发布插件</a>
                 </>
               }
@@ -79,7 +81,7 @@ export function Plugins() {
 
         <p class="fine download-more">
           <Icon name="download" size={14} />
-          <LangLink to="/download">{t('Install MyGo Music first', '先安装 MyGo Music')}</LangLink>
+          <LangLink to="/download">{t('Get Versebay first', '先获取 Versebay')}</LangLink>
         </p>
       </section>
     </Layout>

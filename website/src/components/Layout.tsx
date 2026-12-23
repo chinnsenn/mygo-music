@@ -2,7 +2,7 @@ import { createSignal, onCleanup, onMount, type JSX } from 'solid-js'
 import { AppIcon } from './AppIcon'
 import { GitHubMark, Icon } from './Icon'
 import { ThemeSwitch } from '../theme'
-import { mygo, repo, site } from '../site'
+import { mygo, repo, site, upstream } from '../site'
 import { LangLink, LangMenu, useT } from '../i18n'
 
 // langPath is where the language menu links to, for a page that isn't one
@@ -59,7 +59,8 @@ function Footer() {
           {site.name} · {t('Open source under', '以')} <a href={`${repo}/blob/main/LICENSE`}>AGPL-3.0</a>
           {t(' · Made with ', ' 开源 · 用 ')}
           <a href={mygo}>MyGo</a>
-          {t('', ' 写成')}
+          {t(' · Fork of ', ' 写成 · 基于 ')}
+          <a href={upstream}>MyGo Music</a>
         </span>
         <a class="icon-link" href={repo} aria-label={t('Source code on GitHub', 'GitHub 上的源代码')}>
           <GitHubMark size={17} />

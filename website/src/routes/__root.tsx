@@ -2,7 +2,6 @@ import { HeadContent, Scripts, createRootRoute } from '@tanstack/solid-router'
 import { HydrationScript } from 'solid-js/web'
 import { Suspense, type JSX } from 'solid-js'
 import { NotFound } from '../components/NotFound'
-import { site } from '../site'
 import { themeScript } from '../theme'
 import { langScript, useLang } from '../i18n'
 import css from '../styles.css?url'
@@ -36,9 +35,6 @@ function RootDocument(props: { children: JSX.Element }) {
         <script innerHTML={langScript} />
         <script innerHTML={themeScript} />
         <HydrationScript />
-        {import.meta.env.PROD && (
-          <script defer data-domain="music.egoist.dev" src="https://tt.egoist.dev/js/script.js" />
-        )}
       </head>
       <body>
         <HeadContent />

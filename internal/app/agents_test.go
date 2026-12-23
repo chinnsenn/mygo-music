@@ -319,7 +319,7 @@ func TestAddToClaudeCode(t *testing.T) {
 	}
 	until(t, ch, func() bool { return len(ran) > 0 && !a.agentSetups.byID["claude-code"].working })
 	exe, _ := agentCommand()
-	want := []string{"claude", "mcp", "add", "--scope", "user", "mygo-music", "--", exe, "mcp"}
+	want := []string{"claude", "mcp", "add", "--scope", "user", "versebay", "--", exe, "mcp"}
 	if !slices.Equal(ran[0], want) {
 		t.Errorf("ran %q, want %q", ran[0], want)
 	}
@@ -330,23 +330,31 @@ func TestAddToClaudeCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	until(t, ch, func() bool { return copied != "" })
-	if !strings.HasPrefix(copied, "codex mcp add mygo-music -- ") {
+	if !strings.HasPrefix(copied, "codex mcp add versebay -- ") {
 		t.Errorf("copied %q", copied)
 	}
 }
 
-// The settings know an agent has MyGo Music by its configuration, and that it
-// needs adding again when it starts the server from elsewhere.
+// The settings find Versebay's own MCP entry, even when MyGo Music is also configured.
 func TestAgentSetupsRead(t *testing.T) {
 	home := t.TempDir()
 	real := configHome
 	defer func() { configHome = real }()
 	configHome = func() (string, error) { return home, nil }
-	os.WriteFile(filepath.Join(home, ".claude.json"), []byte(`{"projects":{},"mcpServers":{"mygo-music":{"type":"stdio","command":"/Apps/MyGo Music","args":["mcp"]}}}`), 0o600)
+	os.WriteFile(filepath.Join(home, ".claude.json"), []byte(`{"projects":{},"mcpServers":{"mygo-music":{"command":"/Apps/MyGo Music"},"versebay":{"type":"stdio","command":"/Apps/Versebay","args":["mcp"]}}}`), 0o600)
 	os.MkdirAll(filepath.Join(home, ".codex"), 0o700)
-	os.WriteFile(filepath.Join(home, ".codex", "config.toml"), []byte("model = \"o3\"\n\n[mcp_servers.other]\ncommand = \"x\"\n\n[mcp_servers.\"mygo-music\"]\nargs = [\"mcp\"]\ncommand = \"/old/MyGo Music\"\n"), 0o600)
+	os.WriteFile(filepath.Join(home, ".codex", "config.toml"), []byte(`model = "o3"
+
+[mcp_servers.mygo-music]
+command = "/Apps/Versebay"
+
+[mcp_servers."versebay"]
+args = ["mcp"]
+command = "/old/Versebay"
+`), 0o600)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	t.Setenv("CODEX_HOME", "")
-	got := readAgentSetups("/Apps/MyGo Music")
+	got := readAgentSetups("/Apps/Versebay")
 	if s := got["claude-code"]; !s.added || s.stale {
 		t.Errorf("Claude Code: %+v", s)
 	}
@@ -441,7 +449,7 @@ func TestAgentLibraryFindsSource(t *testing.T) {
 	}
 }
 
-// With MM_AGENT_CLIS set, adds MyGo Music to the real Claude Code and Codex,
+// With MM_AGENT_CLIS set, adds Versebay to the real Claude Code and Codex,
 // each with a configuration of the test's own, and reads that they have it,
 // then that a server added from another place is put right.
 func TestAddToRealAgents(t *testing.T) {
@@ -465,7 +473,7 @@ func TestAddToRealAgents(t *testing.T) {
 		if out, err := runCLI(ag.cli, ag.removeArgs...); err != nil {
 			t.Fatalf("%s: %v: %s", ag.name, err, out)
 		}
-		if out, err := runCLI(ag.cli, ag.addArgs("/elsewhere/MyGo Music", []string{"mcp"})...); err != nil {
+		if out, err := runCLI(ag.cli, ag.addArgs("/elsewhere/Versebay", []string{"mcp"})...); err != nil {
 			t.Fatalf("%s: %v: %s", ag.name, err, out)
 		}
 		if s := readAgentSetups(exe)[ag.id]; !s.stale {

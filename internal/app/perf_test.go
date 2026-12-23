@@ -297,13 +297,10 @@ func TestSignalHygiene(t *testing.T) {
 	})
 
 	t.Run("settings", func(t *testing.T) {
-		checks, downloads, checked := true, false, 0
-		defer fakeUpdater(&checks, &downloads, &checked)()
 		a := newTestApp()
-		a.updates = true
 		tt := ui.NewTester(a.settingsView, 780, 800)
 		settled(tt)
-		for _, p := range []string{"general", "playback", "cache", "updates"} {
+		for _, p := range []string{"general", "playback", "cache"} {
 			a.settingsPage.Set(p)
 			settled(tt)
 		}
