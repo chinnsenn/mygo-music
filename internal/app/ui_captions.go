@@ -79,7 +79,7 @@ func (a *app) captionsPane(tr *music.Track) {
 				}
 				return nil
 			}
-			cur := a.watchTimedIndex(linesFn, func(lines []lyrics.Line, pos time.Duration, i int) int {
+			cur := a.watchTimedIndex(linesFn, nil, func(lines []lyrics.Line, pos time.Duration, i int) int {
 				// A line stays lit through a pause, but not where nothing is written
 				// down yet: after a seek ahead, until the words there are.
 				if i >= 0 && pos >= lines[i].End && a.captionsWriting(pos) {
@@ -103,7 +103,7 @@ func (a *app) captionsPane(tr *music.Track) {
 				}, func() {
 					ui.Text(T("Recognizing…")).Style(style.FontSize(14), style.FontWeight(600), style.TextColor(white.Alpha(0.35)), style.Padding(16, 12))
 				})
-			})
+			}, "")
 		}
 	})
 }

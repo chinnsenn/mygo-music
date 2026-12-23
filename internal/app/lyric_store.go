@@ -9,16 +9,16 @@ import (
 	"mygo-music/internal/lyrics/source"
 )
 
-// lyricChoicesStore is main-thread owned, separate from settings and lookup caches.
+// lyricFileStore is main-thread owned and reads its JSON map once at construction.
 // A corrupt file is reported rather than overwritten with an empty collection.
-type lyricChoicesStore struct {
+type lyricFileStore[V any] struct {
 	path    string
-	data    map[string]source.Result
+	data    map[string]V
 	loadErr error
 }
 
-func newLyricChoicesStore(path string) *lyricChoicesStore {
-	s := &lyricChoicesStore{path: path, data: make(map[string]source.Result)}
+func newLyricFileStore[V any](path string) lyricFileStore[V] {
+	s := lyricFileStore[V]{path: path, data: make(map[string]V)}
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return s
@@ -28,17 +28,17 @@ func newLyricChoicesStore(path string) *lyricChoicesStore {
 	}
 	s.loadErr = err
 	if s.data == nil {
-		s.data = make(map[string]source.Result)
+		s.data = make(map[string]V)
 	}
 	return s
 }
 
-func (s *lyricChoicesStore) Get(key string) (source.Result, bool) {
+func (s *lyricFileStore[V]) Get(key string) (V, bool) {
 	res, ok := s.data[key]
 	return res, ok && s.loadErr == nil
 }
 
-func (s *lyricChoicesStore) save() error {
+func (s *lyricFileStore[V]) save() error {
 	if s.loadErr != nil {
 		return s.loadErr
 	}
@@ -59,7 +59,7 @@ func (s *lyricChoicesStore) save() error {
 	return err
 }
 
-func (s *lyricChoicesStore) Set(key string, res source.Result) error {
+func (s *lyricFileStore[V]) Set(key string, res V) error {
 	previous, existed := s.data[key]
 	s.data[key] = res
 	if err := s.save(); err != nil {
@@ -73,7 +73,7 @@ func (s *lyricChoicesStore) Set(key string, res source.Result) error {
 	return nil
 }
 
-func (s *lyricChoicesStore) Delete(key string) error {
+func (s *lyricFileStore[V]) Delete(key string) error {
 	previous, existed := s.data[key]
 	delete(s.data, key)
 	if err := s.save(); err != nil {
@@ -83,4 +83,13 @@ func (s *lyricChoicesStore) Delete(key string) error {
 		return err
 	}
 	return nil
+}
+
+// lyricChoicesStore keeps explicit choices separate from settings and caches.
+type lyricChoicesStore struct {
+	lyricFileStore[source.Result]
+}
+
+func newLyricChoicesStore(path string) *lyricChoicesStore {
+	return &lyricChoicesStore{newLyricFileStore[source.Result](path)}
 }

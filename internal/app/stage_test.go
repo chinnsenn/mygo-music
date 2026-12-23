@@ -19,7 +19,7 @@ func TestStageStyleMenu(t *testing.T) {
 	a.npPane.Set(paneStage)
 	a.pl.Seek(2 * time.Second)
 	tt.MoveTo(ui.Point{X: 600, Y: 400}) // the pointer in the window shows the bar the menu is in
-	tt.Advance(time.Second) // Now Playing slides into place
+	tt.Advance(time.Second)             // Now Playing slides into place
 	for _, c := range []struct{ item, want string }{{"Steps", "partita"}, {"Tilt", "tilt"}, {"Flow", ""}} {
 		if err := tt.Click("Stage Style"); err != nil {
 			t.Fatal(err)
@@ -43,7 +43,7 @@ func TestStageSparksMenu(t *testing.T) {
 	a.settings.StageStyle = "tilt"
 	bump(a.settingsRev)
 	tt.MoveTo(ui.Point{X: 600, Y: 400}) // the pointer in the window shows the bar the menu is in
-	tt.Advance(time.Second) // Now Playing slides into place
+	tt.Advance(time.Second)             // Now Playing slides into place
 	for _, want := range []bool{true, false} {
 		if err := tt.Click("Stage Style"); err != nil {
 			t.Fatal(err)
@@ -90,6 +90,57 @@ func TestTimedLyricsReachTheStage(t *testing.T) {
 		if !tt.HasText(want) {
 			t.Errorf("no %q on the stage: %q", want, tt.Texts())
 		}
+	}
+}
+
+// Stage can enter on a line shifted before zero and cross it without colliding with its outgoing row.
+func TestStageAfterDirectLyricTiming(t *testing.T) {
+	a := timingTestApp()
+	a.settings.LyricFallback = false
+	const first, second = "First translation", "Second translation"
+	a.pl.SetLyrics(lyrics.Build(
+		"[00:01.00]The sky goes green at the edges\n[00:05.00]And everyone stops to look\n[00:12.00]Nobody says a word",
+		"[00:01.00]"+first+"\n[00:05.00]"+second,
+	))
+	a.pl.Hold(2 * time.Second)
+	tt := ui.NewTester(a.view, 1180, 780)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	settled(tt)
+	chooseTimingMenu(t, tt)
+	settled(tt)
+	tt.ClickAt(lyricTimingRowCenter(t, tt, "And everyone stops to look"))
+	if got := a.pl.LyricOffset(); got != -3*time.Second {
+		t.Fatalf("direct alignment set offset %v, want -3s", got)
+	}
+
+	a.pl.Hold(1900 * time.Millisecond)
+	tt.Key(ui.Cmd, ui.Key2)
+	settled(tt)
+	if a.npPane.Peek() != paneStage || !tt.HasText(first) || tt.HasText(second) {
+		t.Fatalf("Stage did not show the first shifted line: %q", tt.Texts())
+	}
+
+	chooseTimingMenu(t, tt)
+	slider, ok := tt.AccessByRole(ui.RoleSlider, T("Lyric Timing"))
+	if !ok || slider.Bounds.W <= 0 {
+		t.Fatal("timing slider is unavailable on Stage")
+	}
+	mid := slider.Bounds.Center()
+	rail := slider.Bounds.W - 14
+	start := ui.Point{X: mid.X - rail*3/20, Y: mid.Y}
+	earlier := ui.Point{X: mid.X - rail*3.2/20, Y: mid.Y}
+	tt.PressButton(start, 0, 1)
+	tt.MoveTo(earlier)
+	if got := a.pl.LyricOffset(); got != -3200*time.Millisecond || !tt.HasText(second) || tt.HasText(first) {
+		t.Fatalf("slider preview at %v did not show the second line: %q", got, tt.Texts())
+	}
+	tt.ReleaseButton(earlier, 0)
+	if err := tt.Click(T("Undo")); err != nil {
+		t.Fatal(err)
+	}
+	settled(tt)
+	if got := a.pl.LyricOffset(); got != -3*time.Second || !tt.HasText(first) || tt.HasText(second) {
+		t.Fatalf("undo at %v did not restore the first shifted line: %q", got, tt.Texts())
 	}
 }
 

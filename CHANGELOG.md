@@ -6,6 +6,7 @@ All notable changes to MyGo Music are written down here. Versions follow [Semant
 
 ### Added
 
+- The current song's More > Adjust Lyric Timing… moves timed lyrics up to 10 seconds earlier or later, with arrow keys for 0.1-second steps and Shift for 1 second. Reset restores the original timing; right-click a lyric and choose Align This Line to Now (此刻唱到这一句) to align it to the instant you right-clicked. Adjustments save locally for each song and lyric version, return when switching back and survive restarts, without moving the audio or requiring Cross-Source Lyrics. Podcast captions are unchanged.
 - Search can open on an All tab with mixed results and offer a Videos tab whose results play like songs, when the current plugin provides those searches.
 - Show Scrolling Lyrics in Settings > Notch Player is off by default. Turn it on to see the current and next lines in the collapsed and expanded player. On a MacBook, collapsed lyrics sit below the camera housing. On displays without a notch, enable Keep It Showing Without a Notch to keep the collapsed player visible.
 - While Cross-Source Lyrics is enabled, the current song's menu offers Search Lyrics. Edit the title and artist, search the configured catalogues, preview timed lyrics and translations, save a manual choice, or restore automatic matching. Choices persist across restarts and remain saved while the feature is off; changing the song, disabling the feature or changing catalogue settings cancels the search and rejects obsolete results.

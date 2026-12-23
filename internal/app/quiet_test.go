@@ -73,6 +73,40 @@ func TestQuietComment(t *testing.T) {
 	}
 }
 
+// An open timing panel suppresses quiet comments, and closing it uses the adjusted timeline.
+func TestQuietCommentAfterLyricTiming(t *testing.T) {
+	for _, pane := range []int{paneLyrics, paneStage} {
+		a, _, _ := quietApp(12 * time.Second)
+		a.nowPlaying.Set(true)
+		a.npPane.Set(pane)
+		tt := ui.NewTester(a.view, 1180, 780)
+		tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+		settled(tt)
+		const comment = "从前从前，有个人爱你很久"
+		if !tt.HasText(comment) {
+			t.Fatalf("pane %d: expected the original intro comment", pane)
+		}
+		a.openLyricTiming(a.pl.LyricOffsetKey())
+		tt.Frame()
+		if tt.HasText(comment) {
+			t.Fatalf("pane %d: the timing panel left the quiet comment showing", pane)
+		}
+		tt.Key(ui.Shift, ui.KeyLeft)
+		tt.Key(0, ui.KeyEscape)
+		settled(tt)
+		if !tt.HasText(comment) {
+			t.Fatalf("pane %d: a small change should still show the intro comment after dismissal", pane)
+		}
+		a.openLyricTiming(a.pl.LyricOffsetKey())
+		a.updateLyricTiming(a.lyricTiming.Peek(), -10, true)
+		a.dismissLyricTiming()
+		settled(tt)
+		if tt.HasText(comment) || tt.HasText("刮风这天，我试过握着你手") {
+			t.Fatalf("pane %d: an intro comment remained after moving the singing to 12 seconds", pane)
+		}
+	}
+}
+
 // In the quiet, the lyrics pane and the stage show the top comment, which
 // opens the comments.
 func TestQuietCard(t *testing.T) {

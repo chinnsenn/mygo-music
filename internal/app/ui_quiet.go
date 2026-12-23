@@ -30,8 +30,10 @@ const (
 // quietState is the quiet parts of the song Now Playing shows, and the
 // comment shown in one, kept as it fades away.
 type quietState struct {
-	track  string
-	lines  int // how many lines they were found among
+	track  *music.Track
+	first  *lyrics.Line
+	count  int
+	loaded bool
 	quiets []lyrics.Quiet
 	cm     *music.Comment
 }
@@ -43,14 +45,15 @@ func (a *app) quietComment(tr *music.Track, lines []lyrics.Line, loaded bool, po
 		return nil, 0
 	}
 	qs := &a.quiet
-	if qs.track != tr.ID || qs.lines != len(lines) || qs.quiets == nil {
-		qs.track, qs.lines = tr.ID, len(lines)
+	var first *lyrics.Line
+	if len(lines) > 0 {
+		first = &lines[0]
+	}
+	if qs.track != tr || qs.first != first || qs.count != len(lines) || qs.loaded != loaded {
+		qs.track, qs.first, qs.count, qs.loaded = tr, first, len(lines), loaded
 		qs.quiets = lyrics.Quiets(lines, tr.Length(), quietLeast)
 		if len(lines) == 0 && loaded && tr.Length() >= quietLeast {
 			qs.quiets = []lyrics.Quiet{{From: 0, To: tr.Length()}}
-		}
-		if qs.quiets == nil {
-			qs.quiets = []lyrics.Quiet{}
 		}
 	}
 	var hot []*music.Comment
@@ -108,6 +111,9 @@ func (a *app) quietShown(tr *music.Track, linesFn func() ([]lyrics.Line, bool)) 
 		playing bool
 	}
 	ui.Watch(func() snap {
+		if a.lyricTiming.Get() != nil {
+			return snap{}
+		}
 		lines, loaded := linesFn()
 		if a.comments.rev != nil {
 			a.comments.rev.Get()
@@ -138,6 +144,11 @@ func (a *app) quietShown(tr *music.Track, linesFn func() ([]lyrics.Line, bool)) 
 		}
 		return 0
 	}, ui.Animation{Duration: 600 * time.Millisecond})
+	ui.Watch(func() bool { return a.lyricTiming.Get() != nil }, func(adjusting, _ bool) {
+		if adjusting {
+			dim.Jump(0)
+		}
+	})
 
 	return quietView{dim: dim, quiet: quiet, cm: cmSig}
 }

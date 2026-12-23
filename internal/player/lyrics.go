@@ -96,7 +96,7 @@ func (p *Player) SetLyricFallback(enabled bool) {
 	}
 	if p.manual.active != "" {
 		p.manual.active = ""
-		p.lyrics, p.lyricsLoaded, p.lyricsCatalogue = nil, false, false
+		p.replaceLyrics(nil, false, false)
 		p.stateChanged()
 		if p.track != nil {
 			p.loadLyrics(p.gen, p.sourceOf(p.track), *p.track)
@@ -104,7 +104,7 @@ func (p *Player) SetLyricFallback(enabled bool) {
 		return
 	}
 	if p.lyricsCatalogue {
-		p.lyrics, p.lyricsLoaded, p.lyricsCatalogue = nil, true, false
+		p.replaceLyrics(nil, true, false)
 		p.stateChanged()
 	}
 	if inFlight && !p.lyricsLoaded && p.track != nil {
@@ -163,8 +163,8 @@ func (p *Player) loadLyrics(gen int, src music.Source, t music.Track) {
 				return
 			}
 			p.lyricsStop = nil
-			p.lyrics, p.lyricsLoaded = lines, true
-			p.lyricsCatalogue = catalogue
+			p.replaceLyrics(lines, true, catalogue)
+			p.stateChanged()
 		})
 	}()
 }

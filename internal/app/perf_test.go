@@ -84,6 +84,22 @@ func TestNowPlayingFrameBudget(t *testing.T) {
 	}
 }
 
+// Once an adjustment settles, keeping the timing panel open does not drive paused frames.
+func TestLyricTimingIdleFrameBudget(t *testing.T) {
+	a := timingTestApp()
+	tt := ui.NewTester(a.view, 1180, 780)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	for _, pane := range []int{paneLyrics, paneStage} {
+		a.npPane.Set(pane)
+		a.openLyricTiming(a.pl.LyricOffsetKey())
+		a.updateLyricTiming(a.lyricTiming.Peek(), -0.5, true)
+		if n := framesAt(a, tt, 5200*time.Millisecond); n > 3 {
+			t.Errorf("paused timing panel in pane %d: %d frames a second", pane, n)
+		}
+		a.dismissLyricTiming()
+	}
+}
+
 // A held lyric, an instrumental gap and cleared lyrics do not poll for frames.
 // The shared spectrum must also settle when activity is turned off mid-cycle.
 func TestNotchLyricsIdleFrameBudget(t *testing.T) {

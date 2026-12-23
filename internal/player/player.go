@@ -81,6 +81,7 @@ type Player struct {
 	lyrics       []lyrics.Line
 	lyricsLoaded bool
 	manual       lyricOverrides
+	timing       lyricTiming
 	// lyricsCatalogue says the current lines came from the catalogues, not
 	// the track's source or the app: turning the fallback off drops them.
 	lyricsCatalogue bool
@@ -422,7 +423,8 @@ func (p *Player) Stream() *music.Stream { return p.info }
 func (p *Player) Shuffle() bool      { return p.shuffle }
 func (p *Player) Repeat() RepeatMode { return p.repeat }
 
-// Lyrics returns the current track's lyrics, and whether they have loaded.
+// Lyrics returns the current track's adjusted lyrics, and whether they loaded.
+// The lines and their words are immutable and shared until lyrics or timing change.
 func (p *Player) Lyrics() ([]lyrics.Line, bool) { return p.lyrics, p.lyricsLoaded }
 
 // Downloaded returns the share of the current track downloaded so far, or
@@ -724,7 +726,7 @@ func (p *Player) loadSkipping(at, skipped, dir int, play bool, from time.Duratio
 	p.track = &t
 	p.loading, p.playing, p.err = true, play, ""
 	p.awaiting = false
-	p.lyrics, p.lyricsLoaded, p.lyricsCatalogue = nil, false, false
+	p.replaceLyrics(nil, false, false)
 	p.pending = from
 	p.recorded = ""
 	p.announce(&t, nil)

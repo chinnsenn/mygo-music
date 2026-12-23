@@ -108,6 +108,10 @@ func (a *app) syncPlayer() {
 		bump(ps.seekRev)
 	}
 
+	if timing := a.lyricTiming.Peek(); timing != nil && timing.key != pl.LyricOffsetKey() {
+		a.lyricTiming.Set(nil)
+	}
+
 	lines, loaded := pl.Lyrics()
 	var lptr *lyrics.Line
 	if len(lines) > 0 {
@@ -202,6 +206,7 @@ type app struct {
 	lyricSearch     *lyricSearchController
 	lyricSearchOpen *ui.Signal[bool]
 	lyricSearchRev  *ui.Signal[int]
+	lyricTiming     *ui.Signal[*lyricTimingSession]
 	// links are the app's links opened before its window was made, macOS
 	// handing over the one it was started with first.
 	links []string
@@ -349,6 +354,7 @@ func newApp() *app {
 		settingsRev:     ui.NewSignal(0),
 		lyricSearchOpen: ui.NewSignal(false),
 		lyricSearchRev:  ui.NewSignal(0),
+		lyricTiming:     ui.NewSignal[*lyricTimingSession](nil),
 		updaterRev:      ui.NewSignal(0),
 		localRev:        ui.NewSignal(0),
 		cacheUsed:       ui.NewSignal(int64(-1)),
@@ -562,6 +568,12 @@ func Run() error {
 		if choices.loadErr != nil {
 			log.Printf("loading lyric choices: %v", choices.loadErr)
 			a.toast.Set(T("Couldn't load saved lyric choices."))
+		}
+		offsets := newLyricOffsetStore(userDataDir("lyric-offsets.json"))
+		a.pl.SetLyricOffsetStore(offsets)
+		if offsets.loadErr != nil {
+			log.Printf("loading lyric timing: %v", offsets.loadErr)
+			a.toast.Set(T("Couldn't load saved lyric timing."))
 		}
 		a.pl.SetLyricConfig(a.settings.LyricConfig)
 		a.pl.SetLyricFallback(a.settings.LyricFallback)

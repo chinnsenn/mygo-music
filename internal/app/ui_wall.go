@@ -242,7 +242,7 @@ func (a *app) wallSong(artFn func() *artwork, top float32, hFn func() float32) {
 					return l
 				}
 				ui.Show(func() bool { return len(linesFn()) > 0 }, func() {
-					cur := a.watchTimedIndex(linesFn, nil)
+					cur := a.watchTimedIndex(linesFn, a.ps.lyricsRev, nil)
 					lang := ui.NewMemo(func() string { return lyrics.Lang(linesFn()) })
 					ui.Text(func() string {
 						lines := linesFn()

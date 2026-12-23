@@ -72,6 +72,9 @@ func (a *app) view() {
 	})
 	ui.Watch(npOpen.Get, func(open, _ bool) {
 		a.syncNPButtons(open)
+		if !open {
+			a.dismissLyricTiming()
+		}
 	})
 
 	// Keep the notch and other windows in step with playback.
@@ -177,7 +180,14 @@ func (a *app) shortcuts() {
 		a.searchBox.Focus()
 	})
 	ui.Show(a.nowPlaying, func() {
-		ui.Shortcut(0, ui.KeyEscape, func() { a.nowPlaying.Set(false) })
+		ui.Show(func() bool { return a.lyricTiming.Get() != nil }, a.lyricTimingShortcuts)
+		ui.Shortcut(0, ui.KeyEscape, func() {
+			if a.lyricTiming.Peek() != nil {
+				a.dismissLyricTiming()
+				return
+			}
+			a.nowPlaying.Set(false)
+		})
 		// ⌘ and a number choose Now Playing's tab of that place.
 		ui.Dynamic(func() {
 			if a.ps.track.Get() == nil {

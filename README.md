@@ -66,6 +66,14 @@ For Claude Code to use it without asking each time, allow `mcp__mygo-music` in `
 
 What they find comes with refs, as `track:local:42` or `playlist:netease:123`, which the others take. There are prompts too, which agents that show them offer as slash commands, as `/mcp__mygo-music__vibe` in Claude Code: `vibe` puts on music that suits the work at hand, `make_playlist` builds a playlist around a theme, and `whats_playing` tells you about the song playing.
 
+## Lyric timing
+
+If a song's timed lyrics run ahead of or behind the singing, open the current song's **More > Adjust Lyric Timing…**. In Lyrics, drag the words up to make them appear earlier or down to make them appear later. The guide uses the playback time when you press, so the music can keep playing while you adjust. Release to save and resume following the song. Click a line to align its start to the playback time when you pressed it.
+
+In Stage, use the slider or the earlier and later buttons. In either view, the arrow keys adjust timing by 0.1 seconds, or by 1 second with Shift. You can shift the lyrics up to 10 seconds in either direction. **Reset** restores the original timing for this lyric version. **Undo** or **⌘Z** reverses the last change in the current timing session. Choose **Done** or press Escape to return to the tabs.
+
+You can also right-click a lyric and choose **Align This Line to Now** (此刻唱到这一句). The line aligns to the playback position at the instant you right-click, to the millisecond. Now Playing briefly shows the resulting adjustment. Adjustments are saved locally for each song and lyric version, survive restarts, and return when you switch back to that version. They work for source lyrics even with Cross-Source Lyrics off, and do not change audio playback. Podcast captions are not adjusted.
+
 ## Podcast captions
 
 Episodes are written down on the device as they play, with [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) and Qwen3-ASR, which the app downloads when the listener asks for them. The libraries come from this repository's `sherpa-onnx-<version>` prerelease, which only changes with that version:

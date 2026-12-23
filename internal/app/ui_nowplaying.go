@@ -225,11 +225,18 @@ func (a *app) nowPlayingLayer(npOpen *ui.Memo[bool]) {
 		return !npOpen.Get()
 	})
 
-	layer.OnPointer(func(ev ui.PointerEvent) {
+	layer.ObserveInput(func(ev ui.InputEvent) {
+		if timing := a.lyricTiming.Peek(); timing != nil && ev.Kind == ui.InputPointerDown {
+			timing.insideLyrics = false
+		}
+	}).OnPointer(func(ev ui.PointerEvent) {
 		h := max(1, size.Get().Height)
 		switch ev.Kind {
 		case ui.PointerPress:
 			if ev.Button != 0 || !npOpen.Peek() {
+				return
+			}
+			if timing := a.lyricTiming.Peek(); timing != nil && timing.insideLyrics {
 				return
 			}
 			pressing = true
@@ -550,10 +557,7 @@ func (a *app) nowPlayingBody(artFn func() *artwork, tintFn, accentFn func() styl
 		case 1:
 			// The stage takes the whole view: the lyrics are the show, the
 			// controls a slim bar at the foot.
-			a.npRise(reveal(npTabsRow(wFn), pointerIn), 0).Children(func() {
-				a.paneTabs()
-				a.stageStyleButton()
-			})
+			a.nowPlayingTabs(wFn, pointerIn, accentFn, true)
 			ui.DynamicOn(func() *music.Track { return a.ps.track.Get() }, func(tr *music.Track) {
 				if tr == nil {
 					return
@@ -576,7 +580,7 @@ func (a *app) nowPlayingBody(artFn func() *artwork, tintFn, accentFn func() styl
 			// the controls.
 			sideFn := func() float32 { return max(coverSizeFn(), 280) }
 
-			a.npRise(reveal(npTabsRow(wFn), pointerIn), 0).Children(func() { a.paneTabs() })
+			a.nowPlayingTabs(wFn, pointerIn, accentFn, false)
 
 			ui.Row().Style(
 				style.Grow(1),
@@ -601,7 +605,6 @@ func (a *app) nowPlayingBody(artFn func() *artwork, tintFn, accentFn func() styl
 					a.npMorph(ui.Box().Key("cover-morph").Style(
 						style.Width(func() style.Length { return style.Length(coverSizeFn()) }),
 						style.Height(func() style.Length { return style.Length(coverSizeFn()) }),
-						style.AlignSelf(style.Start),
 					)).Children(func() {
 						a.npCover(artFn, coverSizeFn, tintFn)
 					})
@@ -686,7 +689,7 @@ func (a *app) nowPlayingBody(artFn func() *artwork, tintFn, accentFn func() styl
 						}
 						switch k.pane {
 						case paneLyrics:
-							a.lyricsPane(tr)
+							a.lyricsPane(tr, accentFn)
 						case paneComments:
 							a.commentsPane(tr)
 						case paneShow:
@@ -735,6 +738,28 @@ func npTabsRow(wFn func() float32) ui.Element {
 		style.Gap(6),
 		style.Align(style.Center),
 	)
+}
+
+// nowPlayingTabs keeps timing in the tabs' space while the listener adjusts it.
+func (a *app) nowPlayingTabs(wFn func() float32, pointerIn *ui.Signal[bool], accent func() style.Color, stage bool) {
+	ui.DynamicOn(a.lyricTiming.Get, func(timing *lyricTimingSession) {
+		row := npTabsRow(wFn)
+		if timing != nil {
+			// Outside-press detection also hits the pane's noninteractive boxes.
+			row.Style(style.ZIndex(1), style.MaxWidth(func() float32 {
+				w := wFn()
+				return w - 2*npSideX(w)
+			}))
+			a.lyricTimingToolbar(a.npRise(row, 0), timing, accent, stage)
+			return
+		}
+		a.npRise(reveal(row, pointerIn), 0).Children(func() {
+			a.paneTabs()
+			if stage {
+				a.stageStyleButton()
+			}
+		})
+	})
 }
 
 // reveal fades e in while the pointer is in the window, and out when it
@@ -809,6 +834,9 @@ func (a *app) paneTabs() {
 // choosePane shows pane i in Now Playing, remembering lyrics or the stage,
 // whichever was chosen, for the next song.
 func (a *app) choosePane(i int) {
+	if i != a.npPane.Peek() {
+		a.dismissLyricTiming()
+	}
 	a.npPane.Set(i)
 	if (i == paneLyrics || i == paneStage) && a.settings.LyricsStage != (i == paneStage) {
 		a.settings.LyricsStage = i == paneStage
@@ -942,7 +970,7 @@ func (a *app) paneTab(i int, label string) {
 
 // watchTimedIndex tracks the active line index of linesFn, waking only when
 // playback reaches the next line (or on seek/play changes).
-func (a *app) watchTimedIndex(linesFn func() []lyrics.Line, adjust func(lines []lyrics.Line, pos time.Duration, i int) int) *ui.Signal[int] {
+func (a *app) watchTimedIndex(linesFn func() []lyrics.Line, timingRev *ui.Signal[int], adjust func(lines []lyrics.Line, pos time.Duration, i int) int) *ui.Signal[int] {
 	c := ui.Current()
 	pl := a.pl
 	eval := func(lines []lyrics.Line, pos time.Duration) (int, int) {
@@ -959,14 +987,20 @@ func (a *app) watchTimedIndex(linesFn func() []lyrics.Line, adjust func(lines []
 
 	type snap struct {
 		n       int
+		timing  int
 		playing bool
 		seek    int
 		tick    int
 	}
 	ui.Watch(func() snap {
 		lines := linesFn()
+		timing := 0
+		if timingRev != nil {
+			timing = timingRev.Get()
+		}
 		return snap{
 			n:       len(lines),
+			timing:  timing,
 			playing: a.ps.playing.Get(),
 			seek:    a.ps.seekRev.Get(),
 			tick:    tick.Get(),
@@ -1007,7 +1041,7 @@ func wordNextWait(words []lyrics.Word, pos time.Duration) time.Duration {
 	return next
 }
 
-func (a *app) lyricsPane(tr *music.Track) {
+func (a *app) lyricsPane(tr *music.Track, accent func() style.Color) {
 	c := ui.Current()
 	size := c.Size()
 	pl := a.pl
@@ -1017,26 +1051,25 @@ func (a *app) lyricsPane(tr *music.Track) {
 	}
 	q := a.quietShown(tr, linesFn)
 
-	mode := ui.NewMemo(func() int {
+	type lyricMode struct {
+		loaded bool
+		timed  bool
+		key    string
+	}
+	mode := ui.NewMemo(func() lyricMode {
 		lines, loaded := linesFn()
-		if len(lines) > 0 {
-			return 2
-		}
-		if loaded {
-			return 1
-		}
-		return 0
+		return lyricMode{loaded, len(lines) > 0, pl.LyricOffsetKey()}
 	})
 
-	ui.DynamicOn(mode.Get, func(m int) {
-		if m < 2 {
+	ui.DynamicOn(mode.Get, func(m lyricMode) {
+		if !m.timed {
 			col := ui.Column().Style(style.Grow(1))
-			if m == 1 {
+			if m.loaded {
 				col.Style(style.Align(style.Center), style.Justify(style.Center))
 			}
 			quietUnder(col, q.dim)
 			col.Children(func() {
-				if m == 0 {
+				if !m.loaded {
 					lyricsSkeleton(npShimmer())
 					return
 				}
@@ -1044,7 +1077,7 @@ func (a *app) lyricsPane(tr *music.Track) {
 			})
 			return
 		}
-		if key := tr.Source + "\x00" + tr.ID; a.lyricTrack != key {
+		if key := tr.Source + "\x00" + tr.ID + "\x00" + m.key; a.lyricTrack != key {
 			a.lyricTrack, a.lyricAt = key, -2
 			a.lyricScroll.ScrollTo(0, 0)
 		}
@@ -1052,16 +1085,22 @@ func (a *app) lyricsPane(tr *music.Track) {
 			l, _ := linesFn()
 			return l
 		}
-		cur := a.watchTimedIndex(onlyLines, nil)
-		scroll := ui.ScrollView().Key("lyrics").Style(
-			style.Grow(1),
-			style.PaddingTop(0),
-			style.PaddingRight(8),
-			style.PaddingLeft(0),
-			style.PaddingBottom(func() float32 { return size.Get().Height * 0.5 }),
-			style.Invisible(func() bool { return q.dim.Get() > 0.98 }),
-		).TrackScroll(a.lyricScroll)
-		a.timedLines(scroll, onlyLines, cur.Get, linesStyle{size: 30, weight: 800, lineHeight: 1.25}, q.quiet.Get, nil)
+		cur := a.watchTimedIndex(onlyLines, a.ps.lyricsRev, nil)
+		ui.Show(func() bool { return a.lyricTiming.Get() != nil }, func() {
+			ui.Text(T("Drag to shift · Click a line to align")).Style(
+				style.FontSize(12), style.SingleLine(true), style.TextColor(white.Alpha(0.65)), style.Padding(2, 12, 12),
+			)
+		})
+		// Give the viewport the pane's remaining height independently of the
+		// lyrics and the space needed to align the first and last rows.
+		ui.Box().Key("lyrics-viewport").Style(style.Grow(1), style.Basis(0), style.MinHeight(0)).Children(func() {
+			scroll := ui.ScrollView().Key("lyrics").Style(
+				style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Left(0), style.Right(0),
+				style.PaddingRight(8), style.MinHeight(0),
+				style.Invisible(func() bool { return q.dim.Get() > 0.98 }),
+			).TrackScroll(a.lyricScroll)
+			a.timedLines(scroll, onlyLines, cur.Get, linesStyle{size: 30, weight: 800, lineHeight: 1.25, lyricAccent: accent}, q.quiet.Get, nil, m.key)
+		})
 	})
 	a.quietCard(q, func() style.Length { return style.Length(size.Get().Height * 0.18) })
 }
@@ -1069,22 +1108,49 @@ func (a *app) lyricsPane(tr *music.Track) {
 // linesStyle is how timedLines sets its lines: the size, weight and
 // leading of their type.
 type linesStyle struct {
-	size       float32
-	weight     int
-	lineHeight float32
+	size        float32
+	weight      int
+	lineHeight  float32
+	lyricAccent func() style.Color
 }
 
 // timedLines fills scroll with lines that follow the track playing:
 // the line at cur lit, and brought to a third of the way down once it
 // changes, but none with cur -1 before the first; a click on one seeks
 // to it. foot, if set, follows the lines.
-func (a *app) timedLines(scroll ui.Element, linesFn func() []lyrics.Line, curFn func() int, st linesStyle, quietFn func() bool, foot func()) {
+func (a *app) timedLines(scroll ui.Element, linesFn func() []lyrics.Line, curFn func() int, st linesStyle, quietFn func() bool, foot func(), timingKey string) {
 	c := ui.Current()
 	pl := a.pl
 	lineEls := map[int]ui.Element{}
+	follow := ui.NewSignal(0).OwnedWrite()
+	var pointer func(ui.PointerEvent, int)
+	var wheel *ui.Signal[bool]
+	if timingKey != "" {
+		wheel = ui.NewSignal(false).OwnedWrite()
+		pointer = a.lyricTimingPointer(scroll, lineEls, linesFn, curFn, timingKey, quietFn, follow, wheel, st.lyricAccent)
+	}
+	guide := ui.NewMemo(func() int {
+		if timingKey != "" {
+			if timing := a.lyricTiming.Get(); timing != nil {
+				return timing.guideLine.Get()
+			}
+		}
+		return -1
+	})
+	wordLine := ui.NewMemo(func() int {
+		if guide.Get() >= 0 {
+			// Preserve wrapping during a drag by keeping the word layout
+			// on the same row that had it at press time.
+			if timing := a.lyricTiming.Get(); timing != nil && timing.gesture != nil {
+				return timing.gesture.wordLine
+			}
+		}
+		return curFn()
+	})
 
+	count := ui.NewMemo(func() int { return len(linesFn()) })
 	indices := ui.NewMemoFunc(func() []int {
-		n := len(linesFn())
+		n := count.Get()
 		out := make([]int, n)
 		for i := range n {
 			out[i] = i
@@ -1099,6 +1165,18 @@ func (a *app) timedLines(scroll ui.Element, linesFn func() []lyrics.Line, curFn 
 			return false
 		}
 		target := float32(0)
+		if timing := a.lyricTiming.Peek(); timingKey != "" && timing != nil && timing.key == timingKey {
+			if timing.gesture != nil || wheel.Peek() {
+				return true
+			}
+			y, ok := a.lyricTimingFollowY(scroll, lineEls, linesFn())
+			if !ok {
+				return false
+			}
+			a.lyricAt = cur
+			a.lyricScroll.ScrollTo(0, y)
+			return true
+		}
 		if cur >= 0 {
 			el, ok := lineEls[cur]
 			if !ok || !el.Valid() {
@@ -1118,26 +1196,24 @@ func (a *app) timedLines(scroll ui.Element, linesFn func() []lyrics.Line, curFn 
 		return true
 	}
 
-	retry := ui.NewSignal(0).OwnedWrite()
-	ui.Watch(func() struct {
-		cur   int
-		n     int
-		retry int
-	} {
-		return struct {
-			cur   int
-			n     int
-			retry int
-		}{curFn(), len(linesFn()), retry.Get()}
-	}, func(s, _ struct {
-		cur   int
-		n     int
-		retry int
-	}) {
-		if s.cur == a.lyricAt && a.lyricAt != -2 {
+	type followState struct {
+		cur, n, follow, revision int
+		timing                   *lyricTimingSession
+	}
+	ui.Watch(func() followState {
+		s := followState{cur: curFn(), n: len(linesFn()), follow: follow.Get()}
+		if timingKey != "" {
+			s.timing = a.lyricTiming.Get()
+			if s.timing != nil {
+				s.revision = a.ps.lyricsRev.Get()
+			}
+		}
+		return s
+	}, func(s, old followState) {
+		if s.cur == a.lyricAt && a.lyricAt != -2 && s.follow == old.follow && s.timing == old.timing && s.revision == old.revision {
 			return
 		}
-		if !scrollToCur(s.cur) {
+		if s.timing != old.timing || !scrollToCur(s.cur) {
 			// Not laid out yet: try again on the next frame.
 			loop := ui.OnFrame(func(f ui.Frame) bool {
 				if scrollToCur(s.cur) {
@@ -1150,7 +1226,22 @@ func (a *app) timedLines(scroll ui.Element, linesFn func() []lyrics.Line, curFn 
 	})
 
 	scroll.Children(func() {
-		ui.Column().Style(style.Gap(6)).Children(func() {
+		content := ui.Column().Style(style.Gap(6))
+		if st.lyricAccent != nil {
+			size := c.Size()
+			content.Style(style.PaddingTop(func() float32 {
+				if a.lyricTiming.Get() != nil {
+					return lyricGuideY(size.Get().Height)
+				}
+				return 0
+			}), style.PaddingBottom(func() float32 {
+				if a.lyricTiming.Get() != nil {
+					return size.Get().Height
+				}
+				return size.Get().Height * 0.5
+			}))
+		}
+		content.Children(func() {
 			ui.For(indices, func(i int) int { return i }, func(i int) {
 				lines := ui.Untrack(linesFn)
 				if i >= len(lines) {
@@ -1158,8 +1249,22 @@ func (a *app) timedLines(scroll ui.Element, linesFn func() []lyrics.Line, curFn 
 				}
 				l := lines[i]
 				lang := lyrics.Lang(lines)
+				lineWords := func() []lyrics.Word {
+					if timingKey != "" {
+						current := linesFn()
+						if i < len(current) && len(current[i].Words) == len(l.Words) {
+							return current[i].Words
+						}
+					}
+					return l.Words
+				}
 				hovered := ui.NewSignal(false)
-				on := ui.NewMemo(func() bool { return curFn() == i })
+				on := ui.NewMemo(func() bool {
+					if focused := guide.Get(); focused >= 0 {
+						return i == focused
+					}
+					return curFn() == i
+				})
 
 				scale := ui.AnimateTo(func() float32 {
 					if on.Get() {
@@ -1185,7 +1290,16 @@ func (a *app) timedLines(scroll ui.Element, linesFn func() []lyrics.Line, curFn 
 				line := ui.ButtonBase().Key(i).Style(
 					style.Direction(style.Vertical), style.Align(style.Start),
 					style.Padding(10, 12), style.Radius(12), style.Gap(6),
-					style.Hover(style.Background(white.Alpha(0.06))),
+					style.Background(func() style.Color {
+						if focused := guide.Get(); focused >= 0 {
+							if i == focused {
+								return white.Alpha(0.055)
+							}
+						} else if hovered.Get() {
+							return white.Alpha(0.06)
+						}
+						return style.Transparent
+					}),
 					style.Origin(0, 0.5),
 					ui.LivePose(ui.AnimatedPose{Scale: scale}),
 				).FocusRing(false).Label(l.Text).OnHover(func(in bool) { hovered.Set(in) })
@@ -1196,34 +1310,50 @@ func (a *app) timedLines(scroll ui.Element, linesFn func() []lyrics.Line, curFn 
 					// The line fades at paint time without rebuilding styles.
 					text := ui.Column().Style(
 						style.Align(style.Start), style.Gap(6),
-						ui.LiveOpacity(alpha),
+						ui.LiveOpacity(func() float32 {
+							if focused := guide.Get(); focused >= 0 {
+								if i == focused {
+									return 1
+								}
+								return 0.28
+							}
+							return alpha.Get()
+						}),
 					)
 					text.Children(func() {
 						if len(l.Words) > 0 {
-							ui.Show(on.Get, func() {
+							ui.Show(func() bool { return wordLine.Get() == i }, func() {
 								// The line sung lights up word by word as it is sung.
 								wpos := ui.NewSignal(pl.Position()).OwnedWrite()
 								wtick := ui.NewSignal(0).OwnedWrite()
 								type wordWatch struct {
-									playing bool
-									quiet   bool
-									seek    int
-									tick    int
+									playing  bool
+									quiet    bool
+									dragging bool
+									seek     int
+									timing   int
+									tick     int
 								}
 								ui.Watch(func() wordWatch {
+									var timing int
+									if timingKey != "" {
+										timing = a.ps.lyricsRev.Get()
+									}
 									return wordWatch{
-										playing: a.ps.playing.Get(),
-										quiet:   quietFn != nil && quietFn(),
-										seek:    a.ps.seekRev.Get(),
-										tick:    wtick.Get(),
+										timing:   timing,
+										playing:  a.ps.playing.Get(),
+										quiet:    quietFn != nil && quietFn(),
+										dragging: guide.Get() >= 0,
+										seek:     a.ps.seekRev.Get(),
+										tick:     wtick.Get(),
 									}
 								}, func(ws, _ wordWatch) {
 									pos := pl.Position()
 									wpos.Set(pos)
-									if !ws.playing || ws.quiet {
+									if !ws.playing || ws.quiet || ws.dragging {
 										return
 									}
-									wait := wordNextWait(l.Words, pos)
+									wait := wordNextWait(ui.Untrack(lineWords), pos)
 									if wait < 0 {
 										return
 									}
@@ -1234,12 +1364,15 @@ func (a *app) timedLines(scroll ui.Element, linesFn func() []lyrics.Line, curFn 
 								})
 								ui.RichText(func() {
 									for wi, wd := range l.Words {
-										w := wd
 										step := ui.NewMemo(func() int {
+											w := lineWords()[wi]
 											lit := clamp01(float32((wpos.Get() - w.Start).Seconds() / max(0.05, (w.End-w.Start).Seconds())))
 											return int(lit*20 + 0.5)
 										})
-										ui.Text(w.Text).Key(wi).Style(style.TextColor(func() style.Color {
+										ui.Text(wd.Text).Key(wi).Style(style.TextColor(func() style.Color {
+											if guide.Get() >= 0 {
+												return white
+											}
 											return white.Alpha(0.38 + 0.62*float32(step.Get())/20)
 										}))
 									}
@@ -1251,13 +1384,40 @@ func (a *app) timedLines(scroll ui.Element, linesFn func() []lyrics.Line, curFn 
 							ui.Text(l.Text).Lang(lang).Style(style.FontSize(st.size), style.FontWeight(style.Weight(st.weight)), style.LineHeight(st.lineHeight), style.LetterSpacing(-0.4), style.TextColor(white))
 						}
 						if l.Translation != "" {
-							ui.Text(l.Translation).Style(style.FontSize(17), style.FontWeight(600), style.TextColor(white.Alpha(0.7)))
+							ui.Text(l.Translation).Style(style.FontSize(17), style.FontWeight(600), style.TextColor(func() style.Color {
+								if guide.Get() == i {
+									return white.Alpha(0.88)
+								}
+								return white.Alpha(0.7)
+							}))
 						}
 					})
 				})
-				line.OnClick(func() {
-					pl.Seek(l.At)
-				})
+				if timingKey != "" {
+					line.ContextMenu(func(menu *ui.Menu) { a.alignLyricLine(menu, timingKey, i) })
+					timingPress := false
+					line.OnPointer(func(ev ui.PointerEvent) {
+						if ev.Kind == ui.PointerPress && ev.Button == 0 {
+							timingPress = a.lyricTiming.Peek() != nil
+						}
+						pointer(ev, i)
+					}).OnClick(func() {
+						if timingPress || a.lyricTiming.Peek() != nil {
+							timingPress = false
+							return
+						}
+						lines, _ := pl.Lyrics()
+						if timingKey == pl.LyricOffsetKey() && i < len(lines) {
+							at := max(0, lines[i].At)
+							if duration := pl.Duration(); duration > 0 {
+								at = min(at, duration-time.Nanosecond)
+							}
+							pl.Seek(at)
+						}
+					})
+				} else {
+					line.OnClick(func() { pl.Seek(l.At) })
+				}
 			})
 		})
 		if foot != nil {

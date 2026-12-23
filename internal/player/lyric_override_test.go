@@ -103,8 +103,8 @@ func TestManualLyricsPersistToggleAndReset(t *testing.T) {
 	}
 }
 
-// Every immediate lyric replacement or clearing notifies once. Async source
-// completions still travel through post, rather than emitting a second notice.
+// Every immediate lyric replacement or clearing notifies once, and automatic
+// source completions notify when their posted result becomes current.
 func TestManualLyricsStateNotifications(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		p, ch := lyricsPlayer()

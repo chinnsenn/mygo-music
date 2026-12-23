@@ -14,6 +14,12 @@ import (
 
 // Cue makes tracks the queue, in order, with the first current.
 func (p *Player) Cue(tracks []music.Track) {
+	if p.lyricsStop != nil {
+		p.lyricsStop()
+		p.lyricsStop = nil
+	}
+	p.manual.active = ""
+	p.replaceLyrics(nil, false, false)
 	p.queue = tracks
 	p.order = make([]int, len(tracks))
 	for i := range p.order {
@@ -33,7 +39,7 @@ func (p *Player) SetLyrics(lines []lyrics.Line) {
 		p.lyricsStop = nil
 	}
 	p.manual.active = ""
-	p.lyrics, p.lyricsLoaded, p.lyricsCatalogue = lines, true, false
+	p.replaceLyrics(lines, true, false)
 	p.stateChanged()
 }
 

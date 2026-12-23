@@ -52,8 +52,7 @@ func easeOutCubic(t float32) float32 {
 }
 
 // stageShapes lays out the words of a line at font size f.
-func stageShapes(l *lyrics.Line, f float32) []wordShape {
-	seed := float64(l.At / time.Millisecond)
+func stageShapes(l *lyrics.Line, f float32, seed float64) []wordShape {
 	shapes := make([]wordShape, len(l.Words))
 	widths := make([]float32, len(l.Words))
 	st := style.Of(style.FontSize(f), style.FontWeight(800))
@@ -140,7 +139,6 @@ func (a *app) stage(tr *music.Track, accent func() style.Color) {
 				return
 			}
 
-			lines, _ := pl.Lyrics()
 			posSig := ui.NewSignal(pl.Position()).OwnedWrite()
 			tick := ui.NewSignal(0).OwnedWrite()
 			dimHidden := ui.NewMemo(func() bool { return q.dim.Get() > 0.98 })
@@ -152,6 +150,7 @@ func (a *app) stage(tr *music.Track, accent func() style.Color) {
 				hidden  bool
 				lead    time.Duration
 				seek    int
+				timing  int
 				tick    int
 			}
 			ui.Watch(func() schedState {
@@ -165,6 +164,7 @@ func (a *app) stage(tr *music.Track, accent func() style.Color) {
 					hidden:  q.quiet.Get() && dimHidden.Get(),
 					lead:    lead,
 					seek:    a.ps.seekRev.Get(),
+					timing:  a.ps.lyricsRev.Get(),
 					tick:    tick.Get(),
 				}
 			}, func(st, _ schedState) {
@@ -173,6 +173,7 @@ func (a *app) stage(tr *music.Track, accent func() style.Color) {
 				if !st.playing || st.hidden {
 					return
 				}
+				lines, _ := pl.Lyrics()
 				cur := lyrics.Index(lines, pos)
 				wait := stageNextWait(lines, cur, pos, st.lead)
 				if wait == 0 {
@@ -204,67 +205,80 @@ func (a *app) stage(tr *music.Track, accent func() style.Color) {
 
 			// Japanese lyrics are drawn in a Japanese font, kanji and kana alike;
 			// their translations in the app's language.
-			lang := lyrics.Lang(lines)
+			version := ui.NewMemo(func() string {
+				a.ps.lyricsRev.Get()
+				return pl.LyricOffsetKey()
+			})
+			lang := ui.NewMemo(func() string {
+				version.Get()
+				lines, _ := pl.Lyrics()
+				return lyrics.Lang(lines)
+			})
+			// A mounted line keeps its word layout. Moving its clock by the
+			// difference in offsets updates the word animation without remounting it.
+			lineClock := func() func() time.Duration {
+				mountedOffset := pl.LyricOffset()
+				return func() time.Duration {
+					a.ps.lyricsRev.Get()
+					return posSig.Get() + mountedOffset - pl.LyricOffset()
+				}
+			}
 			curMemo := ui.NewMemo(func() int {
+				lines, _ := linesFn()
 				return lyrics.Index(lines, posSig.Get())
 			})
 			prevShown := ui.NewMemo(func() int {
+				lines, _ := linesFn()
 				cur := curMemo.Get()
-				if cur > 0 && float32((posSig.Get()-lines[cur].At).Seconds())/0.4 < 1 {
+				if cur > 0 && cur < len(lines) && float32((posSig.Get()-lines[cur].At).Seconds())/0.4 < 1 {
 					return cur - 1
 				}
 				return -1
 			})
 			inBreak := ui.NewMemo(func() bool {
+				lines, _ := linesFn()
 				cur := curMemo.Get()
 				pos := posSig.Get()
 				return cur < 0 || (cur+1 < len(lines) && pos > lines[cur].End+time.Second && lines[cur+1].At-lines[cur].End > 4*time.Second)
 			})
 			type stagePrevKey struct {
-				style  string
-				sparks bool
-				prev   int
-				curAt  time.Duration
-				w, h   int
+				style   string
+				sparks  bool
+				prev    int
+				version string
+				w, h    int
 			}
 			prevKeyMemo := ui.NewMemo(func() stagePrevKey {
 				a.settingsRev.Get()
 				sz := size.Get()
-				prev := prevShown.Get()
-				var curAt time.Duration
-				if prev >= 0 {
-					if cur := curMemo.Get(); cur > 0 {
-						curAt = lines[cur].At
-					} else {
-						prev = -1
-					}
-				}
 				return stagePrevKey{
-					style:  a.settings.StageStyle,
-					sparks: a.settings.StageSparks,
-					prev:   prev,
-					curAt:  curAt,
-					w:      int(sz.Width),
-					h:      int(sz.Height),
+					style:   a.settings.StageStyle,
+					sparks:  a.settings.StageSparks,
+					prev:    prevShown.Get(),
+					version: version.Get(),
+					w:       int(sz.Width),
+					h:       int(sz.Height),
 				}
 			})
 			type stageCurKey struct {
-				style  string
-				sparks bool
-				cur    int
-				brk    bool
-				w, h   int
+				style   string
+				sparks  bool
+				cur     int
+				version string
+				brk     bool
+				w, h    int
 			}
 			curKeyMemo := ui.NewMemo(func() stageCurKey {
 				a.settingsRev.Get()
 				sz := size.Get()
 				return stageCurKey{
-					style:  a.settings.StageStyle,
-					sparks: a.settings.StageSparks,
-					cur:    curMemo.Get(),
-					brk:    inBreak.Get(),
-					w:      int(sz.Width),
-					h:      int(sz.Height),
+					style:   a.settings.StageStyle,
+					sparks:  a.settings.StageSparks,
+					cur:     curMemo.Get(),
+					version: version.Get(),
+					brk:     inBreak.Get(),
+					w:       int(sz.Width),
+					h:       int(sz.Height),
 				}
 			})
 
@@ -274,48 +288,59 @@ func (a *app) stage(tr *music.Track, accent func() style.Color) {
 				// The line before goes as the new one comes, mounted separately
 				// so its exit does not rebuild the active line.
 				ui.DynamicOn(prevKeyMemo.Get, func(k stagePrevKey) {
-					if k.prev < 0 {
+					lines, _ := pl.Lyrics()
+					if k.prev < 0 || k.prev+1 >= len(lines) {
 						return
 					}
 					w, h := float32(k.w), float32(k.h)
 					f := min(64, max(36, w*0.045))
-					at := k.curAt
-					a.stageLine(k.prev, &lines[k.prev], posSig.Get, f, w, h, func() float32 {
-						gone := float32((posSig.Get() - at).Seconds()) / 0.4
+					at := lines[k.prev+1].At
+					clock := lineClock()
+					// This row can mount before the same line leaves the current slot.
+					a.stageLine(-k.prev-1, &lines[k.prev], clock, f, w, h, func() float32 {
+						gone := float32((clock() - at).Seconds()) / 0.4
 						return 1 - easeOutCubic(gone)
 					}, accent)
 				})
 				ui.DynamicOn(curKeyMemo.Get, func(k stageCurKey) {
+					lines, _ := pl.Lyrics()
+					if len(lines) == 0 || k.cur >= len(lines) {
+						return
+					}
 					w, h := float32(k.w), float32(k.h)
 					f := min(64, max(36, w*0.045))
 					switch {
 					case k.cur < 0:
-						a.interlude(posSig.Get, 0, lines[0].At)
+						a.interlude(lineClock(), 0, lines[0].At)
 					case k.brk && k.cur+1 < len(lines):
-						a.interlude(posSig.Get, lines[k.cur].End, lines[k.cur+1].At)
+						a.interlude(lineClock(), lines[k.cur].End, lines[k.cur+1].At)
 					default:
-						a.stageLine(k.cur, &lines[k.cur], posSig.Get, f, w, h, func() float32 { return 1 }, accent)
+						a.stageLine(k.cur, &lines[k.cur], lineClock(), f, w, h, func() float32 { return 1 }, accent)
 					}
 				})
 
 				// The translation, and the line coming next, along the foot.
 				ui.Column().Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(24), style.Align(style.Center), style.Gap(8)).PassThrough(true).Children(func() {
 					ui.Show(func() bool {
+						lines, _ := linesFn()
 						cur := curMemo.Get()
-						return cur >= 0 && lines[cur].Translation != ""
+						return cur >= 0 && cur < len(lines) && lines[cur].Translation != ""
 					}, func() {
 						ui.Text(func() string {
+							lines, _ := linesFn()
 							cur := curMemo.Get()
-							if cur >= 0 {
+							if cur >= 0 && cur < len(lines) {
 								return lines[cur].Translation
 							}
 							return ""
 						}).Key("translation").Lang(c.Locale()).Style(style.FontSize(18), style.FontWeight(600), style.TextColor(white.Alpha(0.72)), style.TextAlign(style.Center))
 					})
 					ui.Show(func() bool {
+						lines, _ := linesFn()
 						return curMemo.Get()+1 < len(lines)
 					}, func() {
 						ui.Text(func() string {
+							lines, _ := linesFn()
 							cur := curMemo.Get()
 							if cur+1 < len(lines) {
 								return lines[cur+1].Text
@@ -373,11 +398,12 @@ func (a *app) stageLine(idx int, l *lyrics.Line, posFn func() time.Duration, f, 
 		tiltLine(idx, l, posFn, w, fadeFn, accent, a.settings.StageSparks)
 		return
 	}
-	seed := float64(l.At / time.Millisecond)
-	shapes := stageShapes(l, f)
+	seed := (l.At - a.pl.LyricOffset()) / time.Millisecond
+	shapes := stageShapes(l, f, float64(seed))
 	// Where the line sits: to one side or the middle, a little up or down.
-	justify := []style.Alignment{style.Start, style.Center, style.End}[int(seed)%3]
-	lift := []float32{-0.14, 0, 0.12}[int(seed*2)%3] * h
+	slot := (seed%3 + 3) % 3
+	justify := []style.Alignment{style.Start, style.Center, style.End}[slot]
+	lift := []float32{-0.14, 0, 0.12}[slot*2%3] * h
 
 	ui.Row().Key(idx).Style(
 		style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0),

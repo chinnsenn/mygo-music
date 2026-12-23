@@ -93,7 +93,7 @@ func (p *Player) useManualLyrics(key string, lines []lyrics.Line) {
 		p.lyricsStop = nil
 	}
 	p.manual.active = key
-	p.lyrics, p.lyricsLoaded, p.lyricsCatalogue = lines, true, false
+	p.replaceLyrics(lines, true, false)
 	p.stateChanged()
 }
 
@@ -112,7 +112,7 @@ func (p *Player) ResetManualLyrics(t *music.Track) error {
 		delete(p.manual.choices, key)
 	}
 	p.manual.active = ""
-	p.lyrics, p.lyricsLoaded, p.lyricsCatalogue = nil, false, false
+	p.replaceLyrics(nil, false, false)
 	p.stateChanged()
 	p.loadLyrics(p.gen, p.sourceOf(p.track), *p.track)
 	return nil

@@ -59,11 +59,19 @@ func (a *app) songItems(tr *music.Track, pid string) func(m *ui.Menu) {
 				a.download(*tr)
 			})
 		}
-		if a.canSearchLyrics(tr) {
+		searchLyrics := a.canSearchLyrics(tr)
+		timingKey := ""
+		if cur := a.pl.Current(); cur != nil && sameTrack(cur, tr) {
+			timingKey = a.pl.LyricOffsetKey()
+		}
+		if searchLyrics || timingKey != "" {
 			m.Separator()
-			m.Item(T("Search Lyrics…")).OnClick(func() {
-				a.openLyricSearch(tr)
-			})
+			if searchLyrics {
+				m.Item(T("Search Lyrics…")).OnClick(func() { a.openLyricSearch(tr) })
+			}
+			if timingKey != "" {
+				m.Item(T("Adjust Lyric Timing…")).OnClick(func() { a.openLyricTiming(timingKey) })
+			}
 		}
 		// Its artists', album's and show's pages, those the source has.
 		linked := tr.Album.ID != "" && lib.can("album") || tr.ShowID != "" && lib.can("show")
