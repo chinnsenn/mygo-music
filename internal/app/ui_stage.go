@@ -108,7 +108,8 @@ func (a *app) stage(tr *music.Track, accent func() style.Color) {
 	a.npRise(box, 1)
 	// In a quiet part a hot comment takes the middle, the lyrics nearly
 	// gone under it (ui_quiet.go).
-	q := a.quietShown(tr, linesFn)
+	offer := ui.NewMemo(func() bool { return a.canOfferLyricFallback(tr) })
+	q := a.quietShown(tr, linesFn, offer.Get)
 
 	hasLyrics := ui.NewMemo(func() int {
 		lines, loaded := linesFn()
@@ -134,7 +135,7 @@ func (a *app) stage(tr *music.Track, accent func() style.Color) {
 						})
 						return
 					}
-					ui.Text(T("No lyrics. Enjoy the music.")).Style(style.FontSize(28), style.FontWeight(800), style.TextColor(white.Alpha(0.4)))
+					a.lyricEmptyState(tr, offer.Get, 28, 800)
 				})
 				return
 			}

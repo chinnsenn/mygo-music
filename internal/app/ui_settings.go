@@ -78,6 +78,11 @@ func (a *app) changed() {
 	bump(a.settingsRev)
 }
 
+func (a *app) setLyricFallback(enabled bool) {
+	a.settings.LyricFallback = enabled
+	a.changed()
+}
+
 // systemLanguages are the languages the system prefers; tests replace it.
 var systemLanguages = func() []string { return mygo.App.PreferredLanguages() }
 
@@ -674,7 +679,7 @@ func (a *app) settingsSections(p palette) []settingsSection {
 			settingsSwitch("lyric-fallback", T("Cross-Source Lyrics"),
 				func() bool { a.settingsRev.Get(); return s.LyricFallback },
 				nil,
-				func(v bool) { s.LyricFallback = v; a.changed() })
+				a.setLyricFallback)
 		})
 		if s.LyricFallback {
 			details := settingsSection{id: "lyric-parameters", build: func(row settingsRow, _ settingsBlock) {

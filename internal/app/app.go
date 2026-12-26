@@ -60,9 +60,8 @@ type playerState struct {
 
 func newPlayerState() playerState {
 	return playerState{
-		track: ui.NewSignalFunc[*music.Track](nil, func(a, b *music.Track) bool {
-			return (a == nil && b == nil) || sameTrack(a, b)
-		}),
+		// A new play of the same song has a new track pointer.
+		track:     ui.NewSignal[*music.Track](nil),
 		playing:   ui.NewSignal(false),
 		loading:   ui.NewSignal(false),
 		ready:     ui.NewSignal(false),
@@ -207,6 +206,7 @@ type app struct {
 	lyricSearchOpen *ui.Signal[bool]
 	lyricSearchRev  *ui.Signal[int]
 	lyricTiming     *ui.Signal[*lyricTimingSession]
+	lyricOfferDone  *ui.Signal[bool] // the listener answered the inline offer this session
 	// links are the app's links opened before its window was made, macOS
 	// handing over the one it was started with first.
 	links []string
@@ -353,6 +353,7 @@ func newApp() *app {
 		lyricSearchOpen: ui.NewSignal(false),
 		lyricSearchRev:  ui.NewSignal(0),
 		lyricTiming:     ui.NewSignal[*lyricTimingSession](nil),
+		lyricOfferDone:  ui.NewSignal(false),
 		localRev:        ui.NewSignal(0),
 		cacheUsed:       ui.NewSignal(int64(-1)),
 	}

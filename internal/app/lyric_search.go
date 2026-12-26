@@ -46,13 +46,14 @@ type lyricSearchController struct {
 
 func (a *app) canSearchLyrics(tr *music.Track) bool {
 	cur := a.pl.Current()
-	return a.settings.LyricFallback && tr != nil && tr.ShowID == "" && cur != nil && tr.Source == cur.Source && tr.ID == cur.ID
+	return a.settings.LyricFallback && sameTrack(tr, cur) && tr.ShowID == "" && cur.ShowID == ""
 }
 
 func (a *app) openLyricSearch(tr *music.Track) {
 	if !a.canSearchLyrics(tr) {
 		return
 	}
+	tr = a.pl.Current()
 	if a.lyricSearch != nil {
 		a.lyricSearch.close()
 	}

@@ -161,6 +161,39 @@ func TestManualLyricSearchInteraction(t *testing.T) {
 	}
 }
 
+// Playing a fresh copy of the same song refreshes the subtitle and the Search Lyrics artist.
+func TestManualLyricSearchPrefillAfterReplay(t *testing.T) {
+	a, _ := manualSearchApp(t)
+	old := song("replayed-song", "Night Train", "3.1M plays")
+	fresh := song(old.ID, old.Name, "Jony J")
+	old.Source, fresh.Source = "fake", "fake"
+	a.pl.Cue([]music.Track{old})
+	a.pl.SetLyrics(nil)
+	a.pl.Hold(time.Second)
+	tt := ui.NewTester(a.view, 880, 580)
+	settled(tt)
+	if !tt.HasText("3.1M plays") {
+		t.Fatal("the saved track's artist was not shown before replay")
+	}
+	a.pl.Cue([]music.Track{fresh})
+	a.pl.SetLyrics(nil)
+	settled(tt)
+	if !tt.HasText("Jony J") || tt.HasText("3.1M plays") {
+		t.Fatalf("Now Playing kept the saved track's artist: %q", tt.Texts())
+	}
+	if err := tt.Click(T("More")); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.ChooseMenuItem(T("Search Lyrics…")); err != nil {
+		t.Fatal(err)
+	}
+	settled(tt)
+	s := a.lyricSearch
+	if s == nil || !s.open || s.singerInput.Peek() != "Jony J" {
+		t.Fatal("Search Lyrics did not prefill the current artist")
+	}
+}
+
 // The current-song entry is unavailable off; closing or disabling cancels active jobs.
 func TestManualLyricSearchGatingAndDismissal(t *testing.T) {
 	a, _ := manualSearchApp(t)

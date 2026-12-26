@@ -199,14 +199,15 @@ func catalogueLyrics(ctx context.Context, provider lyricsProvider, t music.Track
 	return lyrics.FromSource(&music.Lyrics{LRC: res.LRC, Translation: res.Translation})
 }
 
-// catalogueQuery builds what the catalogues are asked about t. A track with no
-// name or first artist has nothing to match, and a podcast episode is not a
-// song: neither sends a query.
+// CanLookupLyrics reports whether a song has the title and artist the lyric
+// catalogues require. Podcast episodes are never looked up.
+func CanLookupLyrics(t *music.Track) bool {
+	return t != nil && t.ShowID == "" && strings.TrimSpace(t.Name) != "" &&
+		len(t.Artists) > 0 && strings.TrimSpace(t.Artists[0].Name) != ""
+}
+
 func catalogueQuery(t music.Track) (source.Query, bool) {
-	if strings.TrimSpace(t.Name) == "" || t.ShowID != "" {
-		return source.Query{}, false
-	}
-	if len(t.Artists) == 0 || strings.TrimSpace(t.Artists[0].Name) == "" {
+	if !CanLookupLyrics(&t) {
 		return source.Query{}, false
 	}
 	return source.Query{

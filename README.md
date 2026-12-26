@@ -4,7 +4,7 @@ Versebay is chinnsenn's independent fork of MyGo Music, a native desktop music p
 
 ## What's different in this fork
 
-- Turn on **Settings › Experiments › Cross-Source Lyrics** to find timed lyrics when a song's source has none. Choose the order in which the app tries NetEase Cloud Music, QQ Music and Kugou, or use **Search Lyrics…** to preview and save a match.
+- Enable **Cross-Source Lyrics** in Now Playing when a song has no synced lyrics, or go to **Settings › Experiments**. Versebay sends song details to the configured lyrics services to look for a match. Choose the order in which it tries NetEase Cloud Music, QQ Music and Kugou, or use **Search Lyrics…** to preview and save a match.
 - With [Adjust Lyric Timing…](#lyric-timing), drag the lyrics or tap a line to adjust their timing without moving playback. Adjustments are saved for each song and lyric version.
 - On macOS, turn on **Settings › Notch Player › Show Scrolling Lyrics** to see the current and next lyric lines. The lyrics move with the cover and spectrum meter as the player opens and closes.
 - Plugins can add an **All** tab for mixed search results and a **Videos** tab for results that play as audio. YTM Go (`ytm-go`), the YouTube Music plugin, supports both. [YTM Go repository](https://github.com/chinnsenn/mygo-music-youtube-music)

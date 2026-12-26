@@ -98,12 +98,13 @@ type quietView struct {
 
 // quietShown tracks how far a hot comment has come in over the lyrics,
 // from 0 to 1, keeping it to show as it goes, and whether one shows now.
-func (a *app) quietShown(tr *music.Track, linesFn func() ([]lyrics.Line, bool)) quietView {
+func (a *app) quietShown(tr *music.Track, linesFn func() ([]lyrics.Line, bool), offer func() bool) quietView {
 	c := ui.Current()
 	pl := a.pl
 	quiet := ui.NewSignal(false).OwnedWrite()
 	cmSig := ui.NewSignal[*music.Comment](nil).OwnedWrite()
 	tick := ui.NewSignal(0).OwnedWrite()
+	blocked := func() bool { return offer() || a.lyricTiming.Get() != nil }
 
 	type snap struct {
 		cm      *music.Comment
@@ -111,7 +112,7 @@ func (a *app) quietShown(tr *music.Track, linesFn func() ([]lyrics.Line, bool)) 
 		playing bool
 	}
 	ui.Watch(func() snap {
-		if a.lyricTiming.Get() != nil {
+		if blocked() {
 			return snap{}
 		}
 		lines, loaded := linesFn()
@@ -144,8 +145,8 @@ func (a *app) quietShown(tr *music.Track, linesFn func() ([]lyrics.Line, bool)) 
 		}
 		return 0
 	}, ui.Animation{Duration: 600 * time.Millisecond})
-	ui.Watch(func() bool { return a.lyricTiming.Get() != nil }, func(adjusting, _ bool) {
-		if adjusting {
+	ui.Watch(blocked, func(suppressed, _ bool) {
+		if suppressed {
 			dim.Jump(0)
 		}
 	})

@@ -667,8 +667,9 @@ func (a *app) nowPlayingBody(artFn func() *artwork, tintFn, accentFn func() styl
 					// off the lines before the one sung.
 					ui.Box().Style(style.Height(npCoverTop))
 					type paneKey struct {
-						pane    int
-						trackID string
+						pane       int
+						trackID    string
+						lyricTrack *music.Track
 					}
 					pk := ui.NewMemo(func() paneKey {
 						p := effectivePane.Get()
@@ -676,8 +677,12 @@ func (a *app) nowPlayingBody(artFn func() *artwork, tintFn, accentFn func() styl
 							// Keep the queue list mounted across track changes.
 							return paneKey{pane: p}
 						}
+						tr := a.ps.track.Get()
+						if p == paneLyrics {
+							return paneKey{pane: p, lyricTrack: tr}
+						}
 						id := ""
-						if tr := a.ps.track.Get(); tr != nil {
+						if tr != nil {
 							id = tr.Source + "\x00" + tr.ID
 						}
 						return paneKey{pane: p, trackID: id}
@@ -689,7 +694,7 @@ func (a *app) nowPlayingBody(artFn func() *artwork, tintFn, accentFn func() styl
 						}
 						switch k.pane {
 						case paneLyrics:
-							a.lyricsPane(tr, accentFn)
+							a.lyricsPane(k.lyricTrack, accentFn)
 						case paneComments:
 							a.commentsPane(tr)
 						case paneShow:
@@ -1049,7 +1054,8 @@ func (a *app) lyricsPane(tr *music.Track, accent func() style.Color) {
 		a.ps.lyricsRev.Get()
 		return pl.Lyrics()
 	}
-	q := a.quietShown(tr, linesFn)
+	offer := ui.NewMemo(func() bool { return a.canOfferLyricFallback(tr) })
+	q := a.quietShown(tr, linesFn, offer.Get)
 
 	type lyricMode struct {
 		loaded bool
@@ -1073,7 +1079,7 @@ func (a *app) lyricsPane(tr *music.Track, accent func() style.Color) {
 					lyricsSkeleton(npShimmer())
 					return
 				}
-				ui.Text(T("No lyrics. Enjoy the music.")).Style(style.FontSize(24), style.FontWeight(700), style.TextColor(white.Alpha(0.4)))
+				a.lyricEmptyState(tr, offer.Get, 24, 700)
 			})
 			return
 		}
